@@ -234,7 +234,7 @@ export default function Settings() {
 
     {/* ---------- data: fill it, bring things over, back it up, wipe it ---------- */}
     {health && <Section title={t('Health')} footer={t('Weigh-ins you log here are written to Health as you save them.')}>
-      <Row icon="heart" iconTint="var(--red)" title={t('Apple Health')} subtitle={t('Import body weight recorded elsewhere')} accessory="chevron" onClick={healthSheet} />
+      <Row icon="heart" iconTint="var(--red)" title={t('Apple Health')} subtitle={t('Body weight, and workouts for WHOOP')} accessory="chevron" onClick={healthSheet} />
     </Section>}
 
     <Section title={t('Data')}>

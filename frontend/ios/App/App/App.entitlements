@@ -27,9 +27,9 @@
     </array>
     <key>com.apple.developer.healthkit</key>
     <true/>
-    <!-- No clinical records, no background delivery: body mass is all this app reads. Each
-         extra capability here is one more thing to justify in App Review and one more line
-         in the privacy label. -->
+    <!-- No clinical records, no background delivery: body mass is all this app reads, and
+         body mass plus finished workouts all it writes. Each extra capability here is one
+         more thing to justify in App Review and one more line in the privacy label. -->
     <key>com.apple.developer.healthkit.access</key>
     <array/>
 </dict>

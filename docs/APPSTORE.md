@@ -17,7 +17,7 @@ has access to those.
 | App icon 1024×1024 + splash | generated from `frontend/resources/icon.svg` |
 | Associated Domains entitlement | done — **needs the real Team ID** |
 | `apple-app-site-association` | served at `https://mygym.rlz.cl/.well-known/apple-app-site-association` — **contains `TEAMID` placeholder** |
-| HealthKit (body weight, read + write) | done, with usage strings |
+| HealthKit (body weight read + write; finished workouts write-only) | done, with usage strings |
 | Live Activity rest timer + widget extension | done, builds and embeds |
 | Privacy policy URL | https://mygym.rlz.cl/privacy |
 | Deployment target | iOS 16.0 |
@@ -73,7 +73,9 @@ gym,workout,lifting,strength,tracker,log,training,sets,reps,progressive,overload
 >
 > **Your body weight, shared with Health**
 > Weigh-ins go to Apple Health as you log them, and weights from your scale come back in.
-> Body weight only — MyGymBro never reads your workouts or heart rate.
+> Switch on workout sharing and every finished session is saved to Health as strength
+> training, so WHOOP, Fitness and your other apps count it. MyGymBro never reads your
+> workouts or heart rate.
 >
 > **Bring your history**
 > Import from FitNotes, Strong or Hevy. Exercise names are matched against a library of 1,324
@@ -113,8 +115,11 @@ Answer **No** to "used for tracking" everywhere, and do not link any data to thi
 > https://github.com/arvids-unavailable/openGym. This app is a modified fork published under
 > its own name and bundle id, not a copy of a listing that already exists on the App Store.
 >
-> HealthKit is used only for body weight, read and written, to keep weigh-ins in step with the
-> user's scale and other apps. No other Health type is requested and no Health data leaves the
+> HealthKit is used for two things. Body weight is read and written, to keep weigh-ins in step
+> with the user's scale and other apps. Finished workouts are written (never read), as
+> strength-training sessions with only their start and end time, when the user switches that
+> on in Settings → Apple Health — so fitness trackers such as WHOOP that import workouts from
+> Health can account for them. No other Health type is requested and no Health data leaves the
 > device except to the user's own account.
 
 ## Before submitting

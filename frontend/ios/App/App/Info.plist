@@ -92,7 +92,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>MyGymBro reads your body weight from Health so your weigh-ins are already there and you never type the same number twice.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>MyGymBro saves the weight you log before a workout to Health, so the rest of your apps see it too.</string>
+	<string>MyGymBro saves the weight you log, and each workout you finish as strength training, to Health — so apps like WHOOP and Fitness see them too.</string>
 	<!-- Without this the rest timer's Live Activity silently never starts. -->
 	<key>NSSupportsLiveActivities</key>
 	<true/>
