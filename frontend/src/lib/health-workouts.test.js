@@ -21,6 +21,7 @@ describe('toHealthWorkout', () => {
       start: '2026-12-01T18:00:00.000Z',
       end: '2026-12-01T18:55:00.000Z',
       name: 'Push',
+      kind: 'strength',
     })
     // HKMetadataKeyExternalUUID must be a string, and older records may carry numeric ids.
     expect(toHealthWorkout(workout({ id: 42 })).id).toBe('42')
@@ -53,6 +54,16 @@ describe('toHealthWorkout', () => {
     expect(toHealthWorkout(workout({ id: undefined }))).toBeNull()
     expect(toHealthWorkout(workout({ id: '' }))).toBeNull()
     expect(toHealthWorkout(null)).toBeNull()
+  })
+
+  it('labels a cardio-only session as cardio, and anything with a lift in it as strength', () => {
+    const cardio = { id: 'row', sets: [{ done: true, min: 20 }] }
+    const lift = { id: 'bench', sets: [done] }
+    expect(toHealthWorkout(workout({ entries: [cardio] })).kind).toBe('cardio')
+    expect(toHealthWorkout(workout({ entries: [cardio, lift] })).kind).toBe('strength')
+    // Only what was done counts: a lift that was skipped does not make a run "strength".
+    expect(toHealthWorkout(workout({ entries: [cardio, { id: 'bench', sets: [{ done: false, w: 60, r: 8 }] }] })).kind).toBe('cardio')
+    expect(toHealthWorkout(workout({ entries: [{ id: 'run', target: { mode: 'cardio' }, sets: [{ done: true }] }] })).kind).toBe('cardio')
   })
 
   it('sends an empty name rather than a non-string one', () => {
@@ -91,11 +102,12 @@ describe('summarizeHealthSave', () => {
     expect(summarizeHealthSave({
       denied: false,
       results: [{ status: 'saved' }, { status: 'saved' }, { status: 'exists' }, { status: 'invalid' }, { status: 'error' }],
-    })).toEqual({ saved: 2, existing: 1, failed: 2, denied: false })
+    })).toEqual({ saved: 2, existing: 1, failed: 2, denied: false, unknown: false })
   })
 
   it('reports a denial and tolerates no answer at all', () => {
-    expect(summarizeHealthSave({ denied: true, results: [] })).toEqual({ saved: 0, existing: 0, failed: 0, denied: true })
-    expect(summarizeHealthSave(null)).toEqual({ saved: 0, existing: 0, failed: 0, denied: false })
+    expect(summarizeHealthSave({ denied: true, results: [] })).toEqual({ saved: 0, existing: 0, failed: 0, denied: true, unknown: false })
+    // No answer at all (the plugin threw) must not be mistaken for "nothing needed saving".
+    expect(summarizeHealthSave(null)).toEqual({ saved: 0, existing: 0, failed: 0, denied: false, unknown: true })
   })
 })

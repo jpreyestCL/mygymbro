@@ -67,18 +67,29 @@ export async function healthWorkoutStatus() {
 export async function healthAuthorizeWorkouts() {
   const { p: h } = await plugin('Health')
   if (!h) return 'unavailable'
-  try { return (await h.requestAuthorization({ workouts: true })).workouts || 'notDetermined' } catch { return 'unavailable' }
+  try { return (await h.requestAuthorization({ workouts: true })).workouts || 'notDetermined' }
+  // A failed request says nothing about the permission itself; report what iOS currently
+  // has rather than "unavailable", which would disable the switch for the wrong reason.
+  catch { return healthWorkoutStatus() }
 }
 
 /**
- * Write finished workouts to Health as strength sessions. `items` come from
- * toHealthWorkouts() in health-workouts.js. Never prompts for permission and never throws:
+ * Write finished workouts to Health. `items` come from toHealthWorkout() / healthBackfill()
+ * in health-workouts.js. Never prompts for permission and never throws:
  * resolves to `{ denied, results: [{ id, status }] }`, or null when there is no Health here.
  */
 export async function healthSaveWorkouts(items) {
   const { p: h } = await plugin('Health')
   if (!h || !items?.length) return null
   try { return await h.saveWorkouts({ workouts: items }) } catch { return null }
+}
+
+/** Remove workouts this app saved to Health, by workout id. Resolves to the count removed. */
+export async function healthDeleteWorkouts(ids) {
+  const { p: h } = await plugin('Health')
+  const list = (ids || []).filter(id => id != null && id !== '').map(String)
+  if (!h || !list.length) return 0
+  try { return (await h.deleteWorkouts({ ids: list })).deleted || 0 } catch { return 0 }
 }
 
 /**

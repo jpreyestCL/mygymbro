@@ -754,7 +754,11 @@ export default {
   "Workouts will be saved to Health from now on.": "이제부터 운동이 건강 앱에 저장됩니다.",
   "{0} recent workouts saved to Health.": "최근 운동 {0}개를 건강 앱에 저장했습니다.",
   "Save workouts to Health": "운동을 건강 앱에 저장",
-  "Each finished workout is saved as strength training, so apps like WHOOP and Fitness can count it.": "완료한 운동은 근력 운동으로 저장되어 WHOOP나 피트니스 같은 앱이 반영할 수 있습니다.",
   "Health is not allowing MyGymBro to save workouts. Turn it on in the Health app: your profile → Apps → MyGymBro.": "건강 앱이 MyGymBro의 운동 저장을 허용하지 않습니다. 건강 앱에서 켜세요: 내 프로필 → 앱 → MyGymBro.",
   "Only the time and type of each workout is shared — never sets, weights or heart rate. Switching this on also saves your last {0} days.": "각 운동의 시간과 종류만 공유되며, 세트·무게·심박수는 절대 공유되지 않습니다. 켜면 최근 {0}일의 운동도 저장됩니다.",
+  "Each finished workout is saved to Health, so apps like WHOOP and Fitness can count it.": "완료한 운동은 건강 앱에 저장되어 WHOOP나 피트니스 같은 앱이 반영할 수 있습니다.",
+  "{0} workouts could not be saved to Health. They will be tried again next time you open the app.": "운동 {0}개를 건강 앱에 저장하지 못했습니다. 다음에 앱을 열 때 다시 시도합니다.",
+  "1 recent workout saved to Health.": "최근 운동 1개를 건강 앱에 저장했습니다.",
+  "This iPhone has not been allowed to save workouts yet.": "이 iPhone은 아직 운동 저장 권한이 없습니다.",
+  "Allow on this iPhone": "이 iPhone에서 허용",
 }

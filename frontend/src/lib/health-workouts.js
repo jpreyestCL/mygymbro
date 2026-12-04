@@ -9,6 +9,8 @@
 // phone. The native side (HealthPlugin.swift) re-checks the same bounds, because it is the
 // last line before a bad window becomes a day of bogus strain on someone's wrist.
 
+import { modeForEntry } from './workout-model.js'
+
 const DAY = 86400000
 
 /** Matches maxWorkoutSeconds in HealthPlugin.swift. */
@@ -32,8 +34,8 @@ export function toHealthWorkout(w) {
   if (!isTime(w.start) || !isTime(w.end)) return null
   const span = w.end - w.start
   if (!(span > 0) || span > MAX_WORKOUT_MS) return null
-  const didWork = (w.entries || []).some(e => (e.sets || []).some(s => s && s.done))
-  if (!didWork) return null
+  const worked = (w.entries || []).filter(e => (e.sets || []).some(s => s && s.done))
+  if (!worked.length) return null
   return {
     // Health keeps this as HKMetadataKeyExternalUUID, which must be a string; it is what lets
     // the native side skip a workout it already saved.
@@ -41,6 +43,10 @@ export function toHealthWorkout(w) {
     start: new Date(w.start).toISOString(),
     end: new Date(w.end).toISOString(),
     name: typeof w.name === 'string' ? w.name : '',
+    // A session of nothing but cardio goes to Health as cardio: labelled strength training,
+    // a rowing session would reach WHOOP as weight training. Anything with a lift in it — or
+    // an entry whose mode cannot be told — stays strength, which is what this app is for.
+    kind: worked.every(e => modeForEntry(e) === 'cardio') ? 'cardio' : 'strength',
   }
 }
 
@@ -54,9 +60,12 @@ export function healthBackfill(S, now = Date.now(), days = BACKFILL_DAYS) {
     .filter(Boolean)
 }
 
-/** Tally a saveWorkouts() answer for a one-line toast. */
+/**
+ * Tally a saveWorkouts() answer for a one-line toast. `unknown` is a call that produced no
+ * answer at all (the plugin threw) — it must not read as success.
+ */
 export function summarizeHealthSave(res) {
-  const out = { saved: 0, existing: 0, failed: 0, denied: !!res?.denied }
+  const out = { saved: 0, existing: 0, failed: 0, denied: !!res?.denied, unknown: !res }
   for (const r of res?.results || []) {
     if (r.status === 'saved') out.saved++
     else if (r.status === 'exists') out.existing++

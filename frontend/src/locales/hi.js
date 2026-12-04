@@ -754,7 +754,11 @@ export default {
   "Workouts will be saved to Health from now on.": "अब से वर्कआउट हेल्थ में सेव होंगे।",
   "{0} recent workouts saved to Health.": "{0} हाल के वर्कआउट हेल्थ में सेव हुए।",
   "Save workouts to Health": "वर्कआउट हेल्थ में सेव करें",
-  "Each finished workout is saved as strength training, so apps like WHOOP and Fitness can count it.": "हर पूरा वर्कआउट स्ट्रेंथ ट्रेनिंग के रूप में सेव होता है, ताकि WHOOP और फ़िटनेस जैसे ऐप उसे गिन सकें।",
   "Health is not allowing MyGymBro to save workouts. Turn it on in the Health app: your profile → Apps → MyGymBro.": "हेल्थ MyGymBro को वर्कआउट सेव करने नहीं दे रहा। हेल्थ ऐप में चालू करें: आपकी प्रोफ़ाइल → ऐप्स → MyGymBro।",
   "Only the time and type of each workout is shared — never sets, weights or heart rate. Switching this on also saves your last {0} days.": "हर वर्कआउट का सिर्फ़ समय और प्रकार साझा होता है — सेट, वज़न या हृदय गति कभी नहीं। चालू करने पर पिछले {0} दिन भी सेव होते हैं।",
+  "Each finished workout is saved to Health, so apps like WHOOP and Fitness can count it.": "हर पूरा वर्कआउट हेल्थ में सेव होता है, ताकि WHOOP और फ़िटनेस जैसे ऐप उसे गिन सकें।",
+  "{0} workouts could not be saved to Health. They will be tried again next time you open the app.": "{0} वर्कआउट हेल्थ में सेव नहीं हो सके। अगली बार ऐप खोलने पर फिर कोशिश होगी।",
+  "1 recent workout saved to Health.": "1 हाल का वर्कआउट हेल्थ में सेव हुआ।",
+  "This iPhone has not been allowed to save workouts yet.": "इस iPhone को अभी वर्कआउट सेव करने की अनुमति नहीं है।",
+  "Allow on this iPhone": "इस iPhone पर अनुमति दें",
 }

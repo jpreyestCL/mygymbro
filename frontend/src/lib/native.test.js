@@ -62,6 +62,25 @@ describe('native bridge', () => {
     expect(requestAuthorization).toHaveBeenLastCalledWith()
   })
 
+  it('reports the real status, not "unavailable", when the permission request itself fails', async () => {
+    const { mod } = await load({ impl: {
+      requestAuthorization: async () => { throw new Error('transient') },
+      isAvailable: async () => ({ available: true, workouts: 'notDetermined' }),
+    } })
+    expect(await settle(mod.healthAuthorizeWorkouts())).toBe('notDetermined')
+  })
+
+  it('deletes by id as strings and never throws', async () => {
+    const deleteWorkouts = vi.fn(async ({ ids }) => ({ deleted: ids.length }))
+    const { mod } = await load({ impl: { deleteWorkouts } })
+    expect(await settle(mod.healthDeleteWorkouts([42, 'b', '', null]))).toBe(2)
+    expect(deleteWorkouts).toHaveBeenCalledWith({ ids: ['42', 'b'] })
+    expect(await settle(mod.healthDeleteWorkouts([]))).toBe(0)
+
+    const { mod: failing } = await load({ impl: { deleteWorkouts: async () => { throw new Error('boom') } } })
+    expect(await settle(failing.healthDeleteWorkouts(['a']))).toBe(0)
+  })
+
   it('passes workouts through and never throws on a native failure', async () => {
     const saveWorkouts = vi.fn(async ({ workouts }) => ({ denied: false, results: workouts.map(w => ({ id: w.id, status: 'saved' })) }))
     const { mod } = await load({ impl: { saveWorkouts } })

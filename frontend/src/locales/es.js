@@ -754,7 +754,11 @@ export default {
   "Workouts will be saved to Health from now on.": "Desde ahora los entrenamientos se guardarán en Salud.",
   "{0} recent workouts saved to Health.": "{0} entrenamientos recientes guardados en Salud.",
   "Save workouts to Health": "Guardar entrenamientos en Salud",
-  "Each finished workout is saved as strength training, so apps like WHOOP and Fitness can count it.": "Cada entrenamiento terminado se guarda como entrenamiento de fuerza, para que apps como WHOOP y Fitness lo cuenten.",
   "Health is not allowing MyGymBro to save workouts. Turn it on in the Health app: your profile → Apps → MyGymBro.": "Salud no permite que MyGymBro guarde entrenamientos. Actívalo en la app Salud: tu perfil → Apps → MyGymBro.",
   "Only the time and type of each workout is shared — never sets, weights or heart rate. Switching this on also saves your last {0} days.": "Solo se comparte la hora y el tipo de cada entrenamiento, nunca series, pesos ni frecuencia cardiaca. Al activarlo también se guardan tus últimos {0} días.",
+  "Each finished workout is saved to Health, so apps like WHOOP and Fitness can count it.": "Cada entrenamiento terminado se guarda en Salud, para que apps como WHOOP y Fitness lo cuenten.",
+  "{0} workouts could not be saved to Health. They will be tried again next time you open the app.": "{0} entrenamientos no se pudieron guardar en Salud. Se reintentará la próxima vez que abras la app.",
+  "1 recent workout saved to Health.": "1 entrenamiento reciente guardado en Salud.",
+  "This iPhone has not been allowed to save workouts yet.": "Este iPhone aún no tiene permiso para guardar entrenamientos.",
+  "Allow on this iPhone": "Permitir en este iPhone",
 }

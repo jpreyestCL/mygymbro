@@ -754,7 +754,11 @@ export default {
   "Workouts will be saved to Health from now on.": "Antrenmanlar bundan sonra Sağlık’a kaydedilecek.",
   "{0} recent workouts saved to Health.": "{0} son antrenman Sağlık’a kaydedildi.",
   "Save workouts to Health": "Antrenmanları Sağlık’a kaydet",
-  "Each finished workout is saved as strength training, so apps like WHOOP and Fitness can count it.": "Biten her antrenman kuvvet antrenmanı olarak kaydedilir, böylece WHOOP ve Fitness gibi uygulamalar onu sayabilir.",
   "Health is not allowing MyGymBro to save workouts. Turn it on in the Health app: your profile → Apps → MyGymBro.": "Sağlık, MyGymBro’nun antrenman kaydetmesine izin vermiyor. Sağlık uygulamasından aç: profilin → Uygulamalar → MyGymBro.",
   "Only the time and type of each workout is shared — never sets, weights or heart rate. Switching this on also saves your last {0} days.": "Yalnızca her antrenmanın zamanı ve türü paylaşılır — setler, ağırlıklar veya nabız asla. Açınca son {0} günün de kaydedilir.",
+  "Each finished workout is saved to Health, so apps like WHOOP and Fitness can count it.": "Biten her antrenman Sağlık’a kaydedilir, böylece WHOOP ve Fitness gibi uygulamalar onu sayabilir.",
+  "{0} workouts could not be saved to Health. They will be tried again next time you open the app.": "{0} antrenman Sağlık’a kaydedilemedi. Uygulamayı bir sonraki açışında tekrar denenecek.",
+  "1 recent workout saved to Health.": "1 son antrenman Sağlık’a kaydedildi.",
+  "This iPhone has not been allowed to save workouts yet.": "Bu iPhone’un henüz antrenman kaydetme izni yok.",
+  "Allow on this iPhone": "Bu iPhone’da izin ver",
 }

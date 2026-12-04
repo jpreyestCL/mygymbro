@@ -754,7 +754,11 @@ export default {
   "Workouts will be saved to Health from now on.": "从现在起，训练会保存到“健康”。",
   "{0} recent workouts saved to Health.": "已将 {0} 次近期训练保存到“健康”。",
   "Save workouts to Health": "将训练保存到“健康”",
-  "Each finished workout is saved as strength training, so apps like WHOOP and Fitness can count it.": "每次完成的训练都会保存为力量训练，让 WHOOP 和“健身”等 App 能计入。",
   "Health is not allowing MyGymBro to save workouts. Turn it on in the Health app: your profile → Apps → MyGymBro.": "“健康”不允许 MyGymBro 保存训练。请在“健康”App 中开启：你的个人资料 → App → MyGymBro。",
   "Only the time and type of each workout is shared — never sets, weights or heart rate. Switching this on also saves your last {0} days.": "只共享每次训练的时间和类型——绝不包括组数、重量或心率。开启后也会保存最近 {0} 天的训练。",
+  "Each finished workout is saved to Health, so apps like WHOOP and Fitness can count it.": "每次完成的训练都会保存到“健康”，让 WHOOP 和“健身”等 App 能计入。",
+  "{0} workouts could not be saved to Health. They will be tried again next time you open the app.": "有 {0} 次训练未能保存到“健康”。下次打开 App 时会重试。",
+  "1 recent workout saved to Health.": "已将 1 次近期训练保存到“健康”。",
+  "This iPhone has not been allowed to save workouts yet.": "此 iPhone 尚未获准保存训练。",
+  "Allow on this iPhone": "在此 iPhone 上允许",
 }

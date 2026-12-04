@@ -8,6 +8,8 @@ import { setLang, useLang } from './lib/i18n.js'
 import { setNav } from './lib/nav.js'
 import { initBackButton } from './lib/back.js'
 import { useWakeLock } from './lib/wakelock.js'
+import { MOBILE } from './lib/mobile.js'
+import { syncHealthWorkouts } from './lib/health-sync.js'
 import { startFlow } from './sheets.jsx'
 import Icon from './components/Icon.jsx'
 import TabBar from './components/TabBar.jsx'
@@ -110,5 +112,16 @@ export default function App() {
     initBackButton().then(fn => { if (gone) fn(); else stop = fn })
     return () => { gone = true; stop?.() }
   }, [])
+  // Catch Apple Health up once the log is loaded, and again whenever the app comes back to the
+  // foreground: that is when a save that failed is retried and a workout finished on the web
+  // reaches the phone (see lib/health-sync.js). Throttled, and a no-op unless switched on.
+  const ready = useStore(s => s.ready)
+  useEffect(() => {
+    if (!MOBILE || !ready) return
+    const sync = () => { if (document.visibilityState === 'visible') syncHealthWorkouts(() => useStore.getState().S) }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => document.removeEventListener('visibilitychange', sync)
+  }, [ready])
   return <HashRouter><Shell /></HashRouter>
 }

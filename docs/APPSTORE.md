@@ -117,9 +117,10 @@ Answer **No** to "used for tracking" everywhere, and do not link any data to thi
 >
 > HealthKit is used for two things. Body weight is read and written, to keep weigh-ins in step
 > with the user's scale and other apps. Finished workouts are written (never read), as
-> strength-training sessions with only their start and end time, when the user switches that
-> on in Settings → Apple Health — so fitness trackers such as WHOOP that import workouts from
-> Health can account for them. No other Health type is requested and no Health data leaves the
+> strength-training sessions — or mixed cardio for a cardio-only session — with only their
+> start and end time, when the user switches that on in Settings → Apple Health, so fitness
+> trackers such as WHOOP that import workouts from Health can account for them. Deleting a
+> workout in the app removes the copy it wrote to Health. No other Health type is requested and no Health data leaves the
 > device except to the user's own account.
 
 ## Before submitting
