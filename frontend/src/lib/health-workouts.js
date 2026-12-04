@@ -73,3 +73,35 @@ export function summarizeHealthSave(res) {
   }
   return out
 }
+
+/* ------------------------------------------------------------- deletions -- */
+//
+// Deleting a workout has to reach Health from wherever it happened. On the phone that saved it
+// a direct delete would do — but a workout deleted on the web never passes through a phone,
+// and a direct delete that fails is otherwise forgotten the moment the record leaves S. So a
+// deletion leaves a tombstone in the profile (`S.deletedWorkouts`, synced like everything
+// else), and every phone's Health sync removes those ids from Health. Removing an id that is
+// not there is a no-op, which is what makes repeating it on every sync safe.
+//
+// Absent `deletedWorkouts` reads as none, which is what every profile before this meant.
+
+/** How long a tombstone is kept: a phone that syncs within this window still catches it. */
+export const TOMBSTONE_DAYS = 90
+
+const live = (list, now) => (Array.isArray(list) ? list : [])
+  .filter(x => x && x.id != null && x.id !== '' && isTime(x.t) && now - x.t <= TOMBSTONE_DAYS * DAY)
+
+/** The tombstone list after deleting workout `id` at `now`, expired entries dropped. */
+export function withTombstone(list, id, now = Date.now()) {
+  const kept = live(list, now).filter(x => String(x.id) !== String(id))
+  return id == null || id === '' ? kept : [...kept, { id: String(id), t: now }]
+}
+
+/**
+ * Ids to remove from Health on this sync. A tombstoned id that is back in the log — re-added
+ * by a backup restore, say — is live again and must not be deleted.
+ */
+export function healthDeletions(S, now = Date.now()) {
+  const present = new Set((S?.workouts || []).map(w => String(w?.id)))
+  return [...new Set(live(S?.deletedWorkouts, now).map(x => String(x.id)))].filter(id => !present.has(id))
+}

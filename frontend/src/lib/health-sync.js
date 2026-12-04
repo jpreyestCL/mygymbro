@@ -6,12 +6,16 @@
 // what is already there (HKMetadataKeyExternalUUID, plus a sync identifier as backstop). That
 // makes this idempotent, and makes "retry" simply "run it again".
 //
+// Deletions ride the same run: every tombstone in the profile (see healthDeletions) is removed
+// from Health first, so a workout deleted on the web, or a delete that failed, is caught up
+// the same way a save is.
+//
 // Runs are chained rather than overlapped, and each reads the state when it actually starts,
 // so a sync requested on finish includes the workout just pushed even if an earlier run was
 // still in flight.
 
-import { healthBackfill } from './health-workouts.js'
-import { healthSaveWorkouts } from './native.js'
+import { healthBackfill, healthDeletions } from './health-workouts.js'
+import { healthSaveWorkouts, healthDeleteWorkouts } from './native.js'
 
 /** Unforced runs (launch, returning to the foreground) at most this often. */
 export const SYNC_THROTTLE_MS = 10 * 60 * 1000
@@ -29,6 +33,8 @@ export function syncHealthWorkouts(getS, { force = false, now = Date.now() } = {
   tail = tail.then(async () => {
     const S = getS()
     if (!S?.healthWorkouts) return null
+    const gone = healthDeletions(S)
+    if (gone.length) await healthDeleteWorkouts(gone)
     const items = healthBackfill(S)
     return items.length ? healthSaveWorkouts(items) : null
   }).catch(() => null)
