@@ -24,8 +24,8 @@ import { unitForEx, convert, baseUnit } from './lib/units.js'
 import { topWeightProposal, confirmedBase, sessionMax, nextDefault } from './lib/top-weight.js'
 import { queryWords, matchesQuery, rankByUsage } from './lib/exercise-search.js'
 import { routineFromWorkout } from './lib/routine-from-workout.js'
-import { healthWriteWeight, healthReadWeights, healthAuthorize, healthWorkoutStatus, healthAuthorizeWorkouts, healthDeleteWorkouts } from './lib/native.js'
-import { summarizeHealthSave, BACKFILL_DAYS } from './lib/health-workouts.js'
+import { healthWriteWeight, healthReadWeights, healthAuthorize, healthWorkoutStatus, healthAuthorizeWorkouts } from './lib/native.js'
+import { summarizeHealthSave, withTombstone, BACKFILL_DAYS } from './lib/health-workouts.js'
 import { syncHealthWorkouts } from './lib/health-sync.js'
 import { nextPrescription, applyPrescription, policyFor, defaultIncrement, POLICIES_FOR, POLICY_NAME, POLICY_DESC, MAX_BW_SETS } from './lib/progression.js'
 import { MOBILE, shareExport } from './lib/mobile.js'
@@ -1000,11 +1000,15 @@ function WorkoutDetail({ w, close }) {
     })}
     {w.entries.length > 0 && <><Button variant="tinted" icon="clipboard" onClick={() => { close(); saveAsRoutineSheet(w) }}>{t('Save as routine')}</Button><div style={{ height: 8 }} /></>}
     <Button variant="danger" onClick={() => confirmSheet({ title: t('Delete workout?'), message: t('This removes it from your history for good.'), confirmText: t('Delete'), danger: true, onConfirm: () => {
-      update(s => { s.workouts = s.workouts.filter(x => x.id !== w.id) })
-      // Its copy in Apple Health goes too, or WHOOP keeps counting strain from a session that
-      // no longer exists. Asked of every phone with the setting on; one that never saved it
-      // simply finds nothing to remove.
-      if (st.healthWorkouts) healthDeleteWorkouts([w.id])
+      // A tombstone, not just a removal: its copy in Apple Health has to go too, or WHOOP keeps
+      // counting strain from a session that no longer exists — and the deletion may be made on
+      // the web, far from the phone that saved it. Every phone's Health sync removes tombstoned
+      // ids (see lib/health-workouts.js); this one is asked to run right away.
+      update(s => {
+        s.workouts = s.workouts.filter(x => x.id !== w.id)
+        s.deletedWorkouts = withTombstone(s.deletedWorkouts, w.id)
+      })
+      if (st.healthWorkouts) syncHealthWorkouts(S, { force: true })
       close(); toast(t('Workout deleted'))
     } })}>{t('Delete workout')}</Button>
   </>

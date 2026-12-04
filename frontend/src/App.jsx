@@ -113,15 +113,24 @@ export default function App() {
     return () => { gone = true; stop?.() }
   }, [])
   // Catch Apple Health up once the log is loaded, and again whenever the app comes back to the
-  // foreground: that is when a save that failed is retried and a workout finished on the web
-  // reaches the phone (see lib/health-sync.js). Throttled, and a no-op unless switched on.
+  // foreground: that is when a save that failed is retried, and when work done on the web —
+  // a workout finished, or deleted — reaches the phone (see lib/health-sync.js). On resume the
+  // server state is pulled first, or the phone would sync from what it had when backgrounded.
+  // Throttled, unless the pull brought in a change to the log; a no-op unless switched on.
   const ready = useStore(s => s.ready)
   useEffect(() => {
     if (!MOBILE || !ready) return
-    const sync = () => { if (document.visibilityState === 'visible') syncHealthWorkouts(() => useStore.getState().S) }
-    sync()
-    document.addEventListener('visibilitychange', sync)
-    return () => document.removeEventListener('visibilitychange', sync)
+    const getS = () => useStore.getState().S
+    const logKey = () => { const S = getS(); return JSON.stringify([(S.workouts || []).map(w => w.id), S.deletedWorkouts || []]) }
+    syncHealthWorkouts(getS)
+    const onVisible = async () => {
+      if (document.visibilityState !== 'visible') return
+      const before = logKey()
+      await useStore.getState().resumeSync()
+      syncHealthWorkouts(getS, { force: logKey() !== before })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [ready])
   return <HashRouter><Shell /></HashRouter>
 }

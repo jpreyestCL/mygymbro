@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // workout just logged), runs never overlap, and the throttle only applies to unforced runs.
 
 const saves = []
+const calls = []
 let release = null
 vi.mock('./native.js', () => ({
+  healthDeleteWorkouts: vi.fn(async ids => { calls.push(['delete', ids]); return ids.length }),
   healthSaveWorkouts: vi.fn(async items => {
     saves.push(items.map(i => i.id))
+    calls.push(['save', items.map(i => i.id)])
     if (release) await new Promise(r => { release = r })
     return { denied: false, results: items.map(i => ({ id: i.id, status: 'saved' })) }
   }),
@@ -19,7 +22,7 @@ const { syncHealthWorkouts, resetHealthSync, SYNC_THROTTLE_MS } = await import('
 const now = Date.now()
 const workout = id => ({ id, start: now - 3600e3, end: now - 3000e3, entries: [{ id: 'x', sets: [{ done: true }] }] })
 
-beforeEach(() => { saves.length = 0; release = null; resetHealthSync() })
+beforeEach(() => { saves.length = 0; calls.length = 0; release = null; resetHealthSync() })
 afterEach(() => vi.clearAllMocks())
 
 describe('syncHealthWorkouts', () => {
@@ -67,5 +70,18 @@ describe('syncHealthWorkouts', () => {
   it('skips the native call when nothing in the window is sendable', async () => {
     expect(await syncHealthWorkouts(() => ({ healthWorkouts: true, workouts: [] }), { force: true })).toBeNull()
     expect(saves).toEqual([])
+  })
+
+  it('removes tombstoned workouts from Health before saving, every run', async () => {
+    const S = { healthWorkouts: true, workouts: [workout('a')], deletedWorkouts: [{ id: 'gone', t: now - 1000 }] }
+    await syncHealthWorkouts(() => S, { force: true })
+    await syncHealthWorkouts(() => S, { force: true })
+    expect(calls).toEqual([['delete', ['gone']], ['save', ['a']], ['delete', ['gone']], ['save', ['a']]])
+  })
+
+  it('still deletes when nothing is left to save', async () => {
+    const S = { healthWorkouts: true, workouts: [], deletedWorkouts: [{ id: 'gone', t: now - 1000 }] }
+    await syncHealthWorkouts(() => S, { force: true })
+    expect(calls).toEqual([['delete', ['gone']]])
   })
 })

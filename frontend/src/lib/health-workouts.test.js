@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toHealthWorkout, healthBackfill, summarizeHealthSave, MAX_WORKOUT_MS, BACKFILL_DAYS } from './health-workouts.js'
+import { toHealthWorkout, healthBackfill, summarizeHealthSave, withTombstone, healthDeletions, MAX_WORKOUT_MS, BACKFILL_DAYS, TOMBSTONE_DAYS } from './health-workouts.js'
 
 // What reaches Health reaches WHOOP, which turns the window into strain on someone's wrist.
 // A wrong window is not a cosmetic bug there, and nothing in a browser can show it — so the
@@ -109,5 +109,40 @@ describe('summarizeHealthSave', () => {
     expect(summarizeHealthSave({ denied: true, results: [] })).toEqual({ saved: 0, existing: 0, failed: 0, denied: true, unknown: false })
     // No answer at all (the plugin threw) must not be mistaken for "nothing needed saving".
     expect(summarizeHealthSave(null)).toEqual({ saved: 0, existing: 0, failed: 0, denied: false, unknown: true })
+  })
+})
+
+describe('deletion tombstones', () => {
+  const day = 86400000
+  const now = T0
+
+  it('records a deletion once, as a string id, and replaces an older tombstone for the same id', () => {
+    let list = withTombstone(undefined, 42, now - day)
+    expect(list).toEqual([{ id: '42', t: now - day }])
+    list = withTombstone(list, '42', now)
+    expect(list).toEqual([{ id: '42', t: now }])
+  })
+
+  it('drops expired and malformed tombstones when a new one is added', () => {
+    const list = [
+      { id: 'old', t: now - (TOMBSTONE_DAYS + 1) * day },
+      { id: 'kept', t: now - 10 * day },
+      { id: '', t: now }, null, { id: 'no-time' },
+    ]
+    expect(withTombstone(list, 'new', now).map(x => x.id)).toEqual(['kept', 'new'])
+  })
+
+  it('asks Health to delete tombstoned ids, but never one that is back in the log', () => {
+    const S = {
+      workouts: [{ id: 'restored' }],
+      deletedWorkouts: [{ id: 'gone', t: now - day }, { id: 'restored', t: now - day }, { id: 'gone', t: now - 2 * day }],
+    }
+    expect(healthDeletions(S, now)).toEqual(['gone'])
+  })
+
+  it('stops asking once a tombstone has expired, and reads an absent list as none', () => {
+    expect(healthDeletions({ workouts: [], deletedWorkouts: [{ id: 'x', t: now - (TOMBSTONE_DAYS + 1) * day }] }, now)).toEqual([])
+    expect(healthDeletions({ workouts: [] }, now)).toEqual([])
+    expect(healthDeletions(undefined, now)).toEqual([])
   })
 })

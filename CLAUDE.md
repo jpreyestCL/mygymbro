@@ -87,6 +87,10 @@ and the feature silently reads as "unavailable": that is how Health and the Lock
 timer shipped dead until the WHOOP work. `lib/native.js` does both checks; `native.test.js`
 pins them. Health also writes finished workouts (opt-in, `S.healthWorkouts`) so WHOOP can
 import them — WHOOP has no write API; see `lib/health-workouts.js` and `lib/health-sync.js`.
+Each sync re-sends the last 30 days (de-duplicated natively) and removes tombstoned ids
+(`S.deletedWorkouts`, kept 90 days), so saves and deletions made anywhere — the web included —
+reach Health; on returning to the foreground the phone runs `resumeSync()` (push, then pull)
+first so it is not syncing stale state.
 
 **The iOS app runs on the UIScene life cycle, and must.** iOS 27 kills any app built with its
 SDK that has no `UIApplicationSceneManifest` before the first frame (Apple TN3187) — the app

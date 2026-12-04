@@ -26,7 +26,10 @@ export const DEF = {
   // healthWorkouts: save each finished workout to Apple Health (and from there to WHOOP).
   // Off unless switched on in the Health sheet; absent reads as off, which is what every
   // profile before it meant. Only the iOS app acts on it — see lib/health-workouts.js.
-  healthWorkouts: false
+  healthWorkouts: false,
+  // deletedWorkouts: [{ id, t }] — tombstones of deleted workouts, so a deletion reaches Apple
+  // Health from wherever it was made (see lib/health-workouts.js). Absent reads as none.
+  deletedWorkouts: []
 }
 const clone = o => JSON.parse(JSON.stringify(o))
 
@@ -141,6 +144,17 @@ export const useStore = create((set, get) => {
           persist(next, false)
         } else if (hasData(S)) { await get().pushState() }
       } catch (e) { /* offline — keep local */ }
+    },
+
+    // Coming back to the foreground on the phone: anything typed just before leaving goes up
+    // first, then whatever was logged elsewhere in the meantime — on the web, say — comes down.
+    // pullState already refuses to overwrite newer or unsynced local data, so this is the same
+    // reconciliation boot does, run again. Without it the phone works from the state it had
+    // when it was backgrounded, and a workout finished on the web never reaches Health.
+    async resumeSync() {
+      if (!get().user) return
+      if (pushTm) { clearTimeout(pushTm); pushTm = null; await get().pushState() }
+      await get().pullState()
     },
 
     async signOut() {
