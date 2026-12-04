@@ -78,6 +78,16 @@ the loader and it hangs — silently, with no sheet and no error. Box it:
 `.then(m => ({ sl: m.SocialLogin }))`. A browser cannot reproduce this, because there the plugin
 is an ordinary object; `social.test.js` pins it instead.
 
+**Plugins compiled into the iOS app must be registered by hand, twice.** Capacitor 6+ only
+auto-registers the npm plugins `cap sync` lists in `packageClassList`, so `Plugins/*.swift`
+(Health, RestTimer) are registered in `MainViewController.capacitorDidLoad()` — Main.storyboard
+names that class, not the stock `CAPBridgeViewController`. The JS side must then call
+`registerPlugin(name)`; `Capacitor.Plugins[name]` stays empty until it does. Miss either half
+and the feature silently reads as "unavailable": that is how Health and the Lock Screen rest
+timer shipped dead until the WHOOP work. `lib/native.js` does both checks; `native.test.js`
+pins them. Health also writes finished workouts (opt-in, `S.healthWorkouts`) so WHOOP can
+import them — WHOOP has no write API; see `lib/health-workouts.js` and `lib/health-sync.js`.
+
 **The iOS app runs on the UIScene life cycle, and must.** iOS 27 kills any app built with its
 SDK that has no `UIApplicationSceneManifest` before the first frame (Apple TN3187) — the app
 crashed on launch on every phone that updated until `SceneDelegate.swift` landed. The window

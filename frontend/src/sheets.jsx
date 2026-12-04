@@ -24,7 +24,9 @@ import { unitForEx, convert, baseUnit } from './lib/units.js'
 import { topWeightProposal, confirmedBase, sessionMax, nextDefault } from './lib/top-weight.js'
 import { queryWords, matchesQuery, rankByUsage } from './lib/exercise-search.js'
 import { routineFromWorkout } from './lib/routine-from-workout.js'
-import { healthWriteWeight, healthReadWeights, healthAuthorize, healthAvailable } from './lib/native.js'
+import { healthWriteWeight, healthReadWeights, healthAuthorize, healthWorkoutStatus, healthAuthorizeWorkouts, healthDeleteWorkouts } from './lib/native.js'
+import { summarizeHealthSave, BACKFILL_DAYS } from './lib/health-workouts.js'
+import { syncHealthWorkouts } from './lib/health-sync.js'
 import { nextPrescription, applyPrescription, policyFor, defaultIncrement, POLICIES_FOR, POLICY_NAME, POLICY_DESC, MAX_BW_SETS } from './lib/progression.js'
 import { MOBILE, shareExport } from './lib/mobile.js'
 
@@ -417,18 +419,38 @@ export const recoveryEmailSheet = () => ui().openSheet(close => <RecoveryEmail c
 
 /* ======================= Apple Health ======================= */
 /**
- * Body weight, both directions. Weigh-ins written here go out on save (see BW sheet); this
+ * Apple Health, both kinds of data this app shares with it.
+ *
+ * Body weight goes both ways: weigh-ins written here go out on save (see BW sheet), and this
  * pulls what other apps and smart scales have written in.
  *
- * Only body mass, and only on request. Every additional HealthKit type is another permission
- * prompt to justify to a user and another line on the App Store privacy label, and this app
- * has no use for heart rate.
+ * Workouts go one way, out, and only once switched on here: each finished session is saved
+ * to Health, which is how it reaches WHOOP — WHOOP has no write API, but it imports workouts
+ * from Health and scores the strain itself. Switching it on also sends the last
+ * BACKFILL_DAYS; see lib/health-sync.js for how later saves are kept caught up.
+ *
+ * Two separate things, shown separately: the switch is `S.healthWorkouts`, a profile setting
+ * that syncs like any other (absent = off, what every profile before it meant); permission is
+ * iOS's, per phone. A second iPhone signed into the same profile therefore shows the switch
+ * on but saves nothing until it is allowed there, and the sheet says so instead of pretending.
  */
 function HealthSync({ close }) {
   const st = useStore(s => s.S)
   const update = useStore(s => s.update)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(null)
+  const [wStatus, setWStatus] = useState(null)
+  const [wBusy, setWBusy] = useState(false)
+
+  // Re-read on return to the app, too: the fix for "denied" is in the Health app, and the
+  // sheet must not keep showing the problem after the user went and solved it.
+  useEffect(() => {
+    let live = true
+    const refresh = () => { if (document.visibilityState === 'visible') healthWorkoutStatus().then(v => { if (live) setWStatus(v) }) }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => { live = false; document.removeEventListener('visibilitychange', refresh) }
+  }, [])
 
   const pull = async () => {
     setBusy(true)
@@ -455,6 +477,34 @@ function HealthSync({ close }) {
     } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
 
+  const deniedHint = () => toast(t('Allow Workouts for MyGymBro in the Health app: your profile → Apps → MyGymBro.'))
+
+  // Ask iOS on this phone, then send the back-fill. Used by the switch and by "Allow on this
+  // iPhone" when the setting arrived already on from another device.
+  const allowAndSync = async () => {
+    setWBusy(true)
+    try {
+      const status = await healthAuthorizeWorkouts()
+      setWStatus(status)
+      if (status !== 'authorized') { deniedHint(); return }
+      update(s => { s.healthWorkouts = true })
+      const res = await syncHealthWorkouts(() => useStore.getState().S, { force: true })
+      if (!res) { toast(t('Workouts will be saved to Health from now on.')); return }
+      const sum = summarizeHealthSave(res)
+      if (sum.denied) deniedHint()
+      else if (sum.failed) toast(t('{0} workouts could not be saved to Health. They will be tried again next time you open the app.', sum.failed))
+      else if (sum.saved === 1) toast(t('1 recent workout saved to Health.'))
+      else if (sum.saved) toast(t('{0} recent workouts saved to Health.', sum.saved))
+      else toast(t('Workouts will be saved to Health from now on.'))
+    } finally { setWBusy(false) }
+  }
+
+  const toggleWorkouts = on => {
+    // Off always works, whatever iOS says — it is this app's setting, not a permission.
+    if (!on) { update(s => { s.healthWorkouts = false }); return }
+    allowAndSync()
+  }
+
   if (done) return <>
     <h3>{t('Health')}</h3>
     <p className="muted">{done.added
@@ -469,8 +519,21 @@ function HealthSync({ close }) {
     <Button variant="primary" icon="download" disabled={busy} onClick={pull}>
       {busy ? t('Reading…') : t('Import body weight from Health')}
     </Button>
+    <div style={{ height: 16 }} />
+    <Row icon="dumbbell" iconTint="var(--acc)" title={t('Save workouts to Health')}
+      subtitle={t('Each finished workout is saved to Health, so apps like WHOOP and Fitness can count it.')}>
+      <Switch checked={!!st.healthWorkouts} disabled={wBusy || wStatus === null || wStatus === 'unavailable'} onChange={toggleWorkouts} />
+    </Row>
+    {!!st.healthWorkouts && wStatus === 'denied' && (
+      <div className="small dim" style={{ marginTop: 8 }}>{t('Health is not allowing MyGymBro to save workouts. Turn it on in the Health app: your profile → Apps → MyGymBro.')}</div>
+    )}
+    {!!st.healthWorkouts && wStatus === 'notDetermined' && <>
+      <div className="small dim" style={{ marginTop: 8 }}>{t('This iPhone has not been allowed to save workouts yet.')}</div>
+      <div style={{ height: 8 }} />
+      <Button variant="tinted" icon="heart" disabled={wBusy} onClick={allowAndSync}>{t('Allow on this iPhone')}</Button>
+    </>}
     <div style={{ height: 8 }} />
-    <div className="small dim">{t('Body weight only. Workouts and heart rate are never read.')}</div>
+    <div className="small dim">{t('Only the time and type of each workout is shared — never sets, weights or heart rate. Switching this on also saves your last {0} days.', BACKFILL_DAYS)}</div>
   </>
 }
 export const healthSheet = () => ui().openSheet(close => <HealthSync close={close} />)
@@ -936,7 +999,14 @@ function WorkoutDetail({ w, close }) {
       </div>
     })}
     {w.entries.length > 0 && <><Button variant="tinted" icon="clipboard" onClick={() => { close(); saveAsRoutineSheet(w) }}>{t('Save as routine')}</Button><div style={{ height: 8 }} /></>}
-    <Button variant="danger" onClick={() => confirmSheet({ title: t('Delete workout?'), message: t('This removes it from your history for good.'), confirmText: t('Delete'), danger: true, onConfirm: () => { update(s => { s.workouts = s.workouts.filter(x => x.id !== w.id) }); close(); toast(t('Workout deleted')) } })}>{t('Delete workout')}</Button>
+    <Button variant="danger" onClick={() => confirmSheet({ title: t('Delete workout?'), message: t('This removes it from your history for good.'), confirmText: t('Delete'), danger: true, onConfirm: () => {
+      update(s => { s.workouts = s.workouts.filter(x => x.id !== w.id) })
+      // Its copy in Apple Health goes too, or WHOOP keeps counting strain from a session that
+      // no longer exists. Asked of every phone with the setting on; one that never saved it
+      // simply finds nothing to remove.
+      if (st.healthWorkouts) healthDeleteWorkouts([w.id])
+      close(); toast(t('Workout deleted'))
+    } })}>{t('Delete workout')}</Button>
   </>
 }
 export const workoutDetailSheet = w => ui().openSheet(close => <WorkoutDetail w={w} close={close} />)
@@ -1219,6 +1289,12 @@ function doFinishWorkout() {
     s.workouts.push(w)
     s.active = null
   })
+  // Out to Apple Health when the user switched that on — which is how it reaches WHOOP (see
+  // lib/health-workouts.js). Fire and forget, like the weigh-in: the workout is already saved
+  // here, and Health being off or the permission revoked in the Health app must not get in
+  // the way of the summary. The native side never prompts. A sync rather than a single save,
+  // so anything an earlier attempt failed to write goes along with it.
+  if (st.healthWorkouts) syncHealthWorkouts(S, { force: true })
   useUI.getState().stopRest()
   beep(snd(), 880, 0.15); beep(snd(), 1100, 0.15, 0.18); beep(snd(), 1320, 0.3, 0.36)
   ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs} close={close} />, { kind: 'center', locked: true })

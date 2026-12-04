@@ -22,7 +22,11 @@ export const DEF = {
   // that a profile which never chose (loaded state is overlaid on DEF, on every path: local,
   // server pull, backup import) still falls back to the `showRir` boolean this replaced and
   // keeps the column it had. See effortOf.
-  reminder: { on: false, time: '08:00', tz: null }, effort: null
+  reminder: { on: false, time: '08:00', tz: null }, effort: null,
+  // healthWorkouts: save each finished workout to Apple Health (and from there to WHOOP).
+  // Off unless switched on in the Health sheet; absent reads as off, which is what every
+  // profile before it meant. Only the iOS app acts on it — see lib/health-workouts.js.
+  healthWorkouts: false
 }
 const clone = o => JSON.parse(JSON.stringify(o))
 
