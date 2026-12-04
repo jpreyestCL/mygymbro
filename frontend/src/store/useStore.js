@@ -41,7 +41,10 @@ function loadState() {
   return clone(DEF)
 }
 
-const hasData = st => !!((st.workouts || []).length || (st.routines || []).length || (st.bodyweight || []).length)
+// A deletion tombstone counts: a profile whose only content is "I deleted my last workout" is
+// not empty. Treated as empty, a pull would adopt the server's older copy and bring the deleted
+// workout back — and its copy in Apple Health with it.
+const hasData = st => !!((st.workouts || []).length || (st.routines || []).length || (st.bodyweight || []).length || (st.deletedWorkouts || []).length)
 
 export const useStore = create((set, get) => {
   let pushTm = null
@@ -153,7 +156,12 @@ export const useStore = create((set, get) => {
     // when it was backgrounded, and a workout finished on the web never reaches Health.
     async resumeSync() {
       if (!get().user) return
-      if (pushTm) { clearTimeout(pushTm); pushTm = null; await get().pushState() }
+      // Push first whenever there is something unsent: a debounce still pending, or an earlier
+      // push that failed offline (gym_dirty) — the latter has no timer left to flush.
+      if (pushTm || localStorage.getItem('gym_dirty') === '1') {
+        clearTimeout(pushTm); pushTm = null
+        await get().pushState()
+      }
       await get().pullState()
     },
 

@@ -62,4 +62,32 @@ describe('resumeSync', () => {
     await store().resumeSync()
     expect(store().S.workouts.map(w => w.id)).toEqual(['local'])
   })
+
+  it('retries an offline edit before pulling, and never resurrects a workout deleted offline', async () => {
+    // The last workout is deleted while offline: the push fails and leaves only a tombstone
+    // and the gym_dirty flag behind. The server still has the workout.
+    server = { workouts: [{ id: 'local', d: '2026-12-01' }], _ts: 1 }
+    store().replaceState({ ...store().S, workouts: [], deletedWorkouts: [{ id: 'local', t: Date.now() }] })
+    localStorage.setItem('gym_dirty', '1')
+    await store().resumeSync()
+    expect(calls[0]).toBe('PUT /api/data')
+    expect(store().S.workouts).toEqual([])
+    expect(server.workouts).toEqual([])
+    expect(store().S.deletedWorkouts.map(x => x.id)).toEqual(['local'])
+  })
+
+  it('keeps a tombstone-only profile even when the push keeps failing', async () => {
+    server = { workouts: [{ id: 'local', d: '2026-12-01' }], _ts: Date.now() + 60000 }
+    const { api } = await import('../lib/api.js')
+    api.mockImplementation(async (path, opts = {}) => {
+      const method = opts.method || 'GET'
+      calls.push(`${method} ${path}`)
+      if (method === 'PUT') throw new Error('offline')
+      return { state: server }
+    })
+    store().replaceState({ ...store().S, workouts: [], deletedWorkouts: [{ id: 'local', t: Date.now() }] })
+    localStorage.setItem('gym_dirty', '1')
+    await store().resumeSync()
+    expect(store().S.workouts).toEqual([])
+  })
 })
