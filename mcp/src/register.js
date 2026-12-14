@@ -1,33 +1,38 @@
-/* Put the tools on an McpServer — the eight gym-log tools plus the five WHOOP ones. Shared by the two transports — stdio (index.js), where
-   one process serves one profile, and HTTP (http.js), where one process serves everyone and
-   each request carries its own profile — so the tool surface cannot drift between them. */
+/* Read tools are shared by both transports. Routine creation needs the hosted API. */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { TOOLS } from './tools.js'
 import { WHOOP_TOOLS } from './whoop.js'
+import { createRoutine, searchExercises } from './routines.js'
 import { refresh } from './state.js'
 
-export const SERVER_INFO = { name: 'opengym', version: '0.3.0' }
+export const SERVER_INFO = { name: 'opengym', version: '0.4.0' }
 
 // Read by the client at handshake and shown to the model. Short on purpose: the per-tool
 // descriptions carry the detail, this only says what kind of server it is.
 export const INSTRUCTIONS =
-  'Read-only access to one person’s gym log in My Gym Bro (openGym): routines, the weekly ' +
+  'Read access to one person’s gym log in My Gym Bro (openGym): routines, the weekly ' +
   'plan, finished workouts, body-weight entries, estimated one-rep maxes and per-muscle ' +
   'training balance. Every weight is already in the profile’s own unit, which each ' +
   'result names. When they have connected WHOOP, the whoop_* tools add recovery, HRV, sleep ' +
-  'and strain, and training_vs_recovery lines both up by day. Nothing here can change their data.'
+  'and strain, and training_vs_recovery lines both up by day.'
 
-export function createServer() {
-  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS })
-  for (const t of [...TOOLS, ...WHOOP_TOOLS]) {
+export function createServer({ saveRoutine } = {}) {
+  const instructions = INSTRUCTIONS + (saveRoutine
+    ? ' Routine creation requires a separate permission in My Gym Bro. Use it only when the user asks to save a routine.'
+    : ' This connection is read-only.')
+  const server = new McpServer(SERVER_INFO, { instructions })
+  const tools = [...TOOLS, ...WHOOP_TOOLS, searchExercises]
+  if (saveRoutine) tools.push({ ...createRoutine, handler: saveRoutine })
+  for (const t of tools) {
     server.registerTool(
       t.name,
       {
         description: t.description,
         inputSchema: t.schema,
-        // Every tool only reads. The WHOOP ones do reach outside (WHOOP's API), hence openWorld. Saying so lets a client skip its "allow this action?" prompt,
-        // which for a connector the person just approved would be noise on every question.
-        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: t.name.startsWith('whoop_') || t.name === 'training_vs_recovery' },
+        annotations: t.annotations || {
+          readOnlyHint: true, destructiveHint: false, idempotentHint: true,
+          openWorldHint: t.name.startsWith('whoop_') || t.name === 'training_vs_recovery',
+        },
       },
       async (params) => {
         try {

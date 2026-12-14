@@ -5,7 +5,7 @@ application (Claude Desktop, Cursor, Cline, Continue, etc.) read your openGym pr
 routines, workouts, body-weight log, estimated 1RMs, and muscle balance — from your own
 self-hosted instance.
 
-It is read-only, and it speaks two transports:
+It supports two transports:
 
 - **Streamable HTTP, behind OAuth** — the api mounts it at `https://<your-domain>/api/mcp` for
   **Claude** (custom connectors) and **ChatGPT** (connectors / developer mode). The person signs
@@ -29,7 +29,8 @@ The numbers it answers with are computed by the **same pure functions the React 
 (`frontend/src/lib/*.js`) — `estimate1RM`, `loadOfWorkouts`, `effectiveRoutine`, etc. — so a
 "what's my bench 1RM?" answer matches the Stats screen exactly.
 
-> Read-only today. Write tools are planned but not shipped — see **Roadmap** below.
+> Stdio is read-only. The hosted connector can create and schedule new routines when
+> the profile grants that assistant permission in Settings.
 
 ## Connect Claude or ChatGPT (remote, OAuth)
 
@@ -165,11 +166,12 @@ the server's stderr.
 
 ## Tools
 
-Eight read-only tools in v1:
+Gym-log tools:
 
 | Tool | What it answers |
 |---|---|
 | `list_routines` | What routines are saved in my profile? (names + exercise counts) |
+| `search_exercises` | Find exercise IDs by name, equipment or body part, including custom exercises. |
 | `get_routine` | What does the Push Day routine prescribe? (sets/reps/weight per exercise) |
 | `get_week_plan` | What's on my plan this week, including today with any date-specific override? |
 | `list_workouts` | Recent sessions — newest first, with dates, sets done/planned, volume, duration, PRs. |
@@ -253,12 +255,11 @@ cd mcp && npm run check:node-loadable   # the import graph still loads under bar
   normalisation; warm-up-aware 1RM.
 - **Phase 1.5:** a `progression_next` tool (what does the policy prescribe next?). No new
   deps; small surface area.
-- **Phase 2:** read+write. Remote mode makes this cheaper than upstream planned — `PUT
-  /api/data` already exists and already takes the same bearer token, so the remaining problem is
-  the read-modify-write race against the web UI rather than a new auth path. Tools:
-  `log_workout`, `add_bodyweight`, `edit_routine`, `assign_weekday`, `override_day`.
+- **Done:** Hosted routine creation and one-off scheduling with `create_routine`.
+  Enable **Allow routine creation** for the connected assistant in **Settings → Account →
+  Claude & ChatGPT**. Existing plans are replaced only when explicitly requested.
 - **Done:** Streamable HTTP transport behind OAuth (Better Auth), mounted by the api at
-  `/api/mcp` — no extra container. Same tool registration as stdio (`src/register.js`).
+  `/api/mcp` — no extra container. Shares its read tools with stdio (`src/register.js`).
 
 ## License
 

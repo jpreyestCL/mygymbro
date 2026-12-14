@@ -6,6 +6,7 @@ import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { guestAllowed } from '../lib/guest.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
 import { API_BASE } from '../lib/api.js'
+import { applyRoutineSync } from '../lib/routine-sync.js'
 
 const KEY = 'gym_state_v1'
 export const DEF = {
@@ -57,8 +58,8 @@ export const useStore = create((set, get) => {
     saveTm = setTimeout(() => { saveTm = null; nativeSave(get().S); syncReminder(get().S) }, 800)
   }
 
-  const persist = (S, push = true) => {
-    S._ts = Date.now()
+  const persist = (S, push = true, stamp = true) => {
+    if (stamp) S._ts = Date.now()
     registerCustom(S.customEx)
     localStorage.setItem(KEY, JSON.stringify(S))
     set({ S })
@@ -130,21 +131,40 @@ export const useStore = create((set, get) => {
     },
 
     async pushState() {
-      if (!get().user) return
+      const userId = get().user?.id
+      if (!userId) return
       clearTimeout(pushTm)
-      try { await api('/api/data', { method: 'PUT', body: JSON.stringify({ state: get().S }) }); localStorage.removeItem('gym_dirty') }
-      catch (e) { localStorage.setItem('gym_dirty', '1') }
+      pushTm = null
+      try {
+        const { routineSync, ts } = await api('/api/data', { method: 'PUT', body: JSON.stringify({ state: get().S }) })
+        if (get().user?.id !== userId) return
+        if (routineSync) {
+          const next = clone(get().S)
+          if (applyRoutineSync(next, routineSync)) {
+            next._ts = Math.max(next._ts || 0, ts || 0)
+            persist(next, false, false)
+          }
+        }
+        localStorage.removeItem('gym_dirty')
+      } catch (e) {
+        if (get().user?.id === userId) localStorage.setItem('gym_dirty', '1')
+      }
     },
     async pullState() {
+      const userId = get().user?.id
       try {
         const { state } = await api('/api/data')
+        if (get().user?.id !== userId) return
         const S = get().S
         const dirty = localStorage.getItem('gym_dirty') === '1'
-        if (state && (!hasData(S) || ((state._ts || 0) >= (S._ts || 0) && !dirty))) {
+        const localRevision = S._mcpRoutineRevision || 0
+        const serverRevision = state?._mcpRoutineRevision || 0
+        if (state && (!hasData(S) || (serverRevision >= localRevision && !pushTm && !dirty &&
+          (state._ts || 0) >= (S._ts || 0)))) {
           const active = S.active
           const next = Object.assign(clone(DEF), state)
           if (active) next.active = active
-          persist(next, false)
+          persist(next, false, false)
         } else if (hasData(S)) { await get().pushState() }
       } catch (e) { /* offline — keep local */ }
     },

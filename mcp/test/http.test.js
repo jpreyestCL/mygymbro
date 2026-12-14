@@ -5,6 +5,10 @@
 import { describe, expect, test } from 'vitest'
 import { handleMcpRequest } from '../src/http.js'
 import { getState } from '../src/state.js'
+import { createMcpRoutine, mergeRoutineWrites } from '../src/routine-writes.js'
+import { applyRoutineSync } from '../../frontend/src/lib/routine-sync.js'
+import { buildSets } from '../../frontend/src/lib/history.js'
+import { randomUUID } from 'node:crypto'
 
 const rpc = (method, params, id = 1) => new Request('https://gym.example/api/mcp', {
   method: 'POST',
@@ -34,13 +38,91 @@ describe('handleMcpRequest', () => {
     expect(body.result.instructions).toMatch(/read-only/i)
   })
 
-  test('lists the eight gym-log tools and the five WHOOP ones, each marked read-only', async () => {
+  test('lists catalog search, gym-log and WHOOP tools as read-only when there is no write handler', async () => {
     const res = await handleMcpRequest(rpc('tools/list'), profile('a', 'Push'))
     const { result } = await res.json()
-    expect(result.tools).toHaveLength(13)
+    expect(result.tools).toHaveLength(14)
     for (const t of result.tools) expect(t.annotations?.readOnlyHint).toBe(true)
     expect(result.tools.filter(t => t.annotations?.openWorldHint).map(t => t.name).sort())
       .toEqual(['training_vs_recovery', 'whoop_recovery', 'whoop_sleep', 'whoop_strain', 'whoop_workouts'])
+  })
+
+  test('searches the signed-in profile’s custom exercises without exposing them to another profile', async () => {
+    const own = profile('ana', 'Push')
+    own.state.customEx = [{ id: 'custom-press', n: 'Ana custom bench press', bp: 'chest', eq: 'dumbbell' }]
+    const [a, b] = await Promise.all([
+      call('search_exercises', { query: 'ana custom' }, own),
+      call('search_exercises', { query: 'ana custom' }, profile('ben', 'Pull')),
+    ])
+    expect(a.exercises).toMatchObject([{ id: 'custom-press' }])
+    expect(b.exercises).toEqual([])
+  })
+
+  test('creates, schedules and retries through the hosted transport; invalid requests never reach storage', async () => {
+    const p = profile('ana', 'Push')
+    p.state.customEx = [{ id: 'custom-press', n: 'Press', bp: 'chest' }]
+    p.state.dayPlan = { '2026-12-14': 'r-ana' }
+    p.saveRoutine = args => createMcpRoutine(p.state, args, 'claude', 'https://gym.example').result
+    const args = {
+      request_id: randomUUID(), name: 'Moderate push', date: '2026-12-14',
+      exercises: [{ exercise_id: 'custom-press', mode: 'reps', sets: 3, reps: 8, weight: 100, weight_unit: 'lb', rest_seconds: 75 }],
+    }
+    const { result } = await (await handleMcpRequest(rpc('tools/list'), p)).json()
+    expect(result.tools.find(t => t.name === 'create_routine')?.annotations).toMatchObject({
+      readOnlyHint: false, destructiveHint: true, idempotentHint: true,
+    })
+    const create = params => handleMcpRequest(rpc('tools/call', { name: 'create_routine', arguments: params }), p)
+      .then(res => res.json()).then(body => body.result)
+    expect((await create(args)).content[0].text).toMatch(/^PLAN_CONFLICT:/)
+    const approved = { ...args, replace_routine_id: 'r-ana' }
+    expect((await create({ ...approved, date: '2026-02-30' })).isError).toBe(true)
+    expect((await create({ ...approved, exercises: [{ ...args.exercises[0], weight_unit: undefined }] })).isError).toBe(true)
+    expect((await create({ ...approved, exercises: [{ ...args.exercises[0], exercise_id: 'not-real' }] })).content[0].text).toMatch(/^UNKNOWN_EXERCISE:/)
+    expect(p.state.routines).toHaveLength(1)
+
+    const out = await call('create_routine', approved, p)
+    const retry = await call('create_routine', approved, p)
+    expect(retry).toEqual(out)
+    expect((await create({ ...approved, name: 'Changed plan' })).content[0].text).toMatch(/^REQUEST_ID_REUSED:/)
+    expect(out).toMatchObject({
+      scheduled_date: args.date,
+      routine_url: 'https://gym.example/#/plan/r/' + out.routine_id,
+    })
+    expect(p.state.dayPlan[args.date]).toBe(out.routine_id)
+    expect(p.state.routines).toHaveLength(2)
+    const saved = p.state.routines[1]
+    expect(saved.ex[0]).toMatchObject({ sets: 3, reps: 8, weight: 45.36, restSec: 75 })
+    expect(buildSets({ ...p.state, exWeights: { 'custom-press': { w: 70 } } }, saved.ex[0], { prescribed: true })[0])
+      .toMatchObject({ r: 8, w: 45.36 })
+    expect(p.state.workouts).toEqual([])
+  })
+
+  test('merges the current routine and plan into an older device without losing local changes', () => {
+    const original = profile('ana', 'Push').state
+    original.customEx = [{ id: 'c1', n: 'Custom press', bp: 'chest' }]
+    const current = structuredClone(original)
+    const args = { request_id: randomUUID(), name: 'Extra push', date: '2026-12-14',
+      exercises: [{ exercise_id: 'c1', mode: 'reps', sets: 3, reps: 10 }] }
+    const { result } = createMcpRoutine(current, args, 'claude', 'https://gym.example')
+    current.routines[1].name = 'Renamed'
+    const old = { ...structuredClone(original), workouts: [{ id: 'offline' }], active: { id: 'active-local' } }
+    const incoming = structuredClone(old)
+    const patch = mergeRoutineWrites(incoming, current)
+    expect(incoming.routines[1].name).toBe('Renamed')
+    expect(incoming.dayPlan[args.date]).toBe(result.routine_id)
+    expect(incoming.workouts).toEqual(old.workouts)
+    expect(applyRoutineSync(old, patch)).toBe(true)
+    expect(old.active.id).toBe('active-local')
+    expect(applyRoutineSync(old, patch)).toBe(false)
+
+    current.routines.pop()
+    delete current.dayPlan[args.date]
+    const unseen = structuredClone(original)
+    mergeRoutineWrites(unseen, current)
+    expect(unseen.routines).toEqual(original.routines)
+    expect(unseen.dayPlan[args.date]).toBeUndefined()
+    const known = { ...structuredClone(original), _mcpRoutineRevision: 1 }
+    expect(mergeRoutineWrites(known, current)).toBeNull()
   })
 
   test('a WHOOP tool reads through the reader handed in with the profile, and only that one', async () => {

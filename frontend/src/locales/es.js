@@ -806,6 +806,10 @@ export default {
   "Your workout history, set by set": "Tu historial de entrenamientos, serie a serie",
   "Your body-weight log": "Tu registro de peso corporal",
   "Estimated 1RMs and muscle balance": "1RM estimados y equilibrio muscular",
+  'Ask about your training and what to do next. You can also give a connected assistant permission to save and schedule new routines.': 'Pregunta por tus entrenamientos y qué hacer después. También puedes permitir que un asistente conectado guarde y programe nuevas rutinas.',
+  'Allow routine creation for {0}': 'Permitir a {0} crear rutinas',
+  'Use my recent workouts and WHOOP recovery to create a 45-minute routine for today.': 'Usa mis entrenamientos recientes y mi recuperación de WHOOP para crear una rutina de 45 minutos para hoy.',
+
   // WHOOP
   "Do I lift worse when my WHOOP recovery is low?": "¿Levanto peor cuando mi recuperación de WHOOP está baja?",
   "How did I sleep before my best sessions this month?": "¿Cómo dormí antes de mis mejores sesiones este mes?",

@@ -64,9 +64,19 @@ function atomicWrite(file, content) {
   fs.renameSync(tmp, file);
 }
 const stateFile = uid => path.join(DATA, 'state-' + uid.replace(/[^a-zA-Z0-9_-]/g, '') + '.json');
-function readState(uid) {
-  try { return JSON.parse(fs.readFileSync(stateFile(uid), 'utf8')); } catch { return null; }
+function readState(uid, { strict = false } = {}) {
+  try { return JSON.parse(fs.readFileSync(stateFile(uid), 'utf8')); }
+  catch (error) {
+    if (strict && error.code !== 'ENOENT') throw error;
+    return null;
+  }
 }
+function publicState(state) {
+  if (!state) return null;
+  const { _mcpRoutineWrites, ...visible } = state;
+  return visible;
+}
+
 
 /* ---------- push notifications (Web Push / VAPID) ---------- */
 const vapidFile = path.join(DATA, 'vapid.json');
@@ -434,23 +444,31 @@ const routes = {
     json(res, 200, { user: publicUser(user) });
   },
 
-              'GET /api/data': async (req, res) => {
+  'GET /api/data': async (req, res) => {
     const user = await readSession(req);
     if (!user) return json(res, 401, { error: 'not signed in' });
-    try {
-      const state = JSON.parse(fs.readFileSync(stateFile(user.id), 'utf8'));
-      json(res, 200, { state });
-    } catch { json(res, 200, { state: null }); }
+    json(res, 200, { state: publicState(readState(user.id)) });
   },
 
   'PUT /api/data': async (req, res) => {
     const user = await readSession(req);
     if (!user) return json(res, 401, { error: 'not signed in' });
     const body = await readBody(req);
-    if (!body.state || typeof body.state !== 'object') return json(res, 400, { error: 'state required' });
+    if (!body.state || typeof body.state !== 'object' || Array.isArray(body.state)) return json(res, 400, { error: 'state required' });
     delete body.state.active;              // in-progress workouts stay device-local
+    // Resolve the optional module before reading the file so the read/merge/write
+    // below is synchronous, just like an MCP write.
+    const mcp = await loadMcp();
+    const current = readState(user.id, { strict: true });
+    if (!mcp && current?._mcpRoutineWrites?.length) return json(res, 503, { error: 'Routine sync is unavailable' });
+    let routineSync = null;
+    if (mcp) routineSync = mcp.mergeRoutineWrites(body.state, current);
+    else {
+      delete body.state._mcpRoutineWrites;
+      delete body.state._mcpRoutineRevision;
+    }
     atomicWrite(stateFile(user.id), JSON.stringify(body.state));
-    json(res, 200, { ok: true, ts: body.state._ts || null });
+    json(res, 200, { ok: true, ts: body.state._ts || null, ...(routineSync ? { routineSync } : {}) });
   },
 
   // Assistants (Claude, ChatGPT, …) this profile has let in through the MCP connector. One row
@@ -465,7 +483,30 @@ const routes = {
          from "oauthConsent" c join "oauthClient" oc on oc."clientId" = c."clientId"
         where c."userId" = $1
         order by c."createdAt" desc`, [user.id]);
-    json(res, 200, { connections: rows });
+    json(res, 200, { connections: rows.map(row => ({
+      ...row, can_create_routines: routineWriteAllowed(user.id, row.id, row.since),
+    })) });
+  },
+
+  'POST /api/mcp/connections/routines': async (req, res) => {
+    const origin = req.headers.origin;
+    if ((origin && !TRUSTED_ORIGINS.includes(origin)) ||
+        !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+      return json(res, 403, { error: 'request origin or content type not allowed' });
+    }
+    const user = await readSession(req);
+    if (!user) return json(res, 401, { error: 'not signed in' });
+    const body = await readBody(req);
+    if (typeof body.id !== 'string' || !body.id || typeof body.allow !== 'boolean') {
+      return json(res, 400, { error: 'id and allow are required' });
+    }
+    const consent = MCP_OAUTH && await findConsent(user.id, body.id);
+    if (!consent) return json(res, 404, { error: 'connection not found' });
+    const grants = (db.routineGrants || []).filter(g => g.uid !== user.id || g.clientId !== body.id);
+    if (body.allow) grants.push({ uid: user.id, clientId: body.id, since: +consent.since });
+    atomicWrite(dbFile, JSON.stringify({ ...db, routineGrants: grants }, null, 2));
+    db.routineGrants = grants;
+    json(res, 200, { can_create_routines: body.allow });
   },
 
   // Disconnect one assistant. Better Auth's own delete-consent removes the consent row and
@@ -814,8 +855,7 @@ function cors(req, res) {
 
 /* ---------- MCP over HTTP (Claude / ChatGPT connectors) ---------- */
 //
-// The protocol half lives in mcp/src/http.js — the same eight read-only tools the stdio server
-// has always offered — and is imported lazily, so an api deployed without the mcp/ folder or its
+// The protocol half lives in mcp/src/http.js and is imported lazily, so an api deployed without the mcp/ folder or its
 // node_modules (the slim Docker image builds from ./api alone) still boots, and only this one
 // route answers 503. The OAuth half is Better Auth's (see auth.js).
 let mcpModule;
@@ -875,13 +915,25 @@ const mcpRoute = MCP_OAUTH ? requireMcpAuth(auth, async (request, claims) => {
   if (!user || user.banned) return mcpError(403, 'account unavailable');
   // The consent row is the live switch: "Disconnect" in the app deletes it, and this check is
   // what makes that take effect now rather than when the access token expires within the hour.
-  if (!await hasConsent(uid, clientId)) return mcpError(401, 'this connection was removed in the app — reconnect to use it again',
+  const consent = await findConsent(uid, clientId);
+  if (!consent) return mcpError(401, 'this connection was removed in the app — reconnect to use it again',
     { 'WWW-Authenticate': 'Bearer error="invalid_token", error_description="connection revoked"' });
   const mod = await loadMcp();
   if (!mod) return mcpError(503, 'MCP is not installed on this server');
   return mod.handleMcpRequest(request, {
     user: { id: user.id, name: user.name, created: user.createdAt ? new Date(user.createdAt).toISOString() : null },
-    state: readState(uid),
+    state: publicState(readState(uid)),
+    saveRoutine: async args => {
+      const liveConsent = await findConsent(uid, clientId);
+      if (!liveConsent || +liveConsent.since !== +consent.since ||
+          !routineWriteAllowed(uid, clientId, liveConsent.since)) {
+        throw Object.assign(new Error('Enable routine creation for this assistant in My Gym Bro → Settings → Account → Claude & ChatGPT.'), { code: 'ROUTINE_WRITE_NOT_ALLOWED' });
+      }
+      const state = readState(uid, { strict: true }) || {};
+      const { created, result } = mod.createMcpRoutine(state, args, clientId, ORIGIN.replace(/\/+$/, ''));
+      if (created) atomicWrite(stateFile(uid), JSON.stringify(state));
+      return result;
+    },
     // Null when this profile has not connected WHOOP; the whoop_* tools then say how to.
     whoop: whoopReaderFor(uid),
   });
@@ -897,10 +949,17 @@ function mcpError(status, message, headers = {}) {
 // the connector — and so a missing install is logged at startup, not on someone's first try.
 if (MCP_OAUTH) loadMcp();
 
+async function findConsent(uid, clientId) {
+  if (!uid || !clientId) return null;
+  const { rows } = await pool.query('select "createdAt" as since from "oauthConsent" where "userId" = $1 and "clientId" = $2 limit 1', [uid, clientId]);
+  return rows[0] || null;
+}
 async function hasConsent(uid, clientId) {
-  if (!uid || !clientId) return false;
-  const r = await pool.query('select 1 from "oauthConsent" where "userId" = $1 and "clientId" = $2 limit 1', [uid, clientId]);
-  return r.rowCount > 0;
+  return !!await findConsent(uid, clientId);
+}
+
+function routineWriteAllowed(uid, clientId, since) {
+  return since != null && (db.routineGrants || []).some(g => g.uid === uid && g.clientId === clientId && g.since === +since);
 }
 
 // The claims of a JWT bearer token, NOT verified. Used only to refuse: a forged token gains
