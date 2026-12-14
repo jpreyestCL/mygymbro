@@ -15,7 +15,12 @@ const COACH_ROUTES = (() => {
   catch { return '' }
 })()
 
-const literalEvents = [...`${SERVER}\n${COACH_ROUTES}`.matchAll(/\baudit(?:\?.)?\(\s*req\s*,\s*'([a-z][a-z0-9.]*)'/g)].map(m => m[1])
+const WHOOP = (() => {
+  try { return fs.readFileSync(path.join(process.cwd(), '..', 'api', 'whoop.js'), 'utf8') }
+  catch { return '' }
+})()
+
+const literalEvents = [...`${SERVER}\n${COACH_ROUTES}\n${WHOOP}`.matchAll(/\baudit(?:\?.)?\(\s*req\s*,\s*'([a-z][a-z0-9.]*)'/g)].map(m => m[1])
 const authBases = [...SERVER.matchAll(/^\s*\[\/.*?\/,\s*'([a-z][a-z0-9.]*)'\],\s*$/gm)].map(m => m[1])
 const EVENTS = [...new Set([
   ...literalEvents,

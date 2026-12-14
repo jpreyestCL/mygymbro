@@ -14,6 +14,7 @@ import * as coachConfig from './coach/config.js';
 import * as coachJobs from './coach/jobs.js';
 import { coachRoutes } from './coach/routes.js';
 import { startCadence } from './coach/cadence.js';
+import { whoopRoutes, whoopEnabled, readerFor as whoopReaderFor } from './whoop.js';
 
 const PORT = +(process.env.PORT || 3000);
 const DATA = process.env.DATA_DIR || '/data';
@@ -422,7 +423,9 @@ const routes = {
       // The URL a person pastes into Claude or ChatGPT. Null when MCP is off (a non-https
       // origin, or MCP_OAUTH=0) or the mcp/ package is not installed next to the api (the slim
       // Docker image), so the app never offers a connection that would end in a 503.
-      mcp: MCP_OAUTH && await loadMcp() ? MCP_RESOURCE : null });
+      mcp: MCP_OAUTH && await loadMcp() ? MCP_RESOURCE : null,
+      // Whether Settings offers "Connect WHOOP": only when this server has WHOOP app credentials.
+      whoop: whoopEnabled() });
   },
 
   'GET /api/me': async (req, res) => {
@@ -707,7 +710,12 @@ const routes = {
   // Routes live in coach/routes.js and are handed the helpers above rather than importing
   // them. Sessions are async (Better Auth), so every handler in that module awaits
   // readSession/requireAdmin. Every one of them is inert while the feature is unconfigured.
-  ...coachRoutes({ json, readBody, readSession, requireAdmin, audit })
+  ...coachRoutes({ json, readBody, readSession, requireAdmin, audit }),
+
+  /* ---------- WHOOP ---------- */
+  // OAuth with the person's WHOOP account, so the MCP connector can read recovery, sleep and
+  // strain beside the gym log. All of it lives in whoop.js; inert without WHOOP_CLIENT_ID/SECRET.
+  ...whoopRoutes({ json, readBody, readSession, audit })
 };
 
 /* ---------- Coach: boot recovery, notifications, scheduled reviews ---------- */
@@ -874,6 +882,8 @@ const mcpRoute = MCP_OAUTH ? requireMcpAuth(auth, async (request, claims) => {
   return mod.handleMcpRequest(request, {
     user: { id: user.id, name: user.name, created: user.createdAt ? new Date(user.createdAt).toISOString() : null },
     state: readState(uid),
+    // Null when this profile has not connected WHOOP; the whoop_* tools then say how to.
+    whoop: whoopReaderFor(uid),
   });
 }, { resource: MCP_RESOURCE }) : null;
 

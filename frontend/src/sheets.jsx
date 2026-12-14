@@ -1304,6 +1304,79 @@ function doFinishWorkout() {
   ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs} close={close} />, { kind: 'center', locked: true })
 }
 
+/* ---------- WHOOP (read through the MCP connector) ---------- */
+// Connecting WHOOP here is what lets an assistant on the connector answer questions that need
+// both sides — "do I lift worse when my recovery is red?". The tokens stay on the server
+// (api/whoop.js); the app only ever sees connected / not connected.
+export function whoopSheet() {
+  ui().openSheet(close => <WhoopSheet close={close} />)
+}
+
+const WHOOP_EXAMPLES = [
+  'Do I lift worse when my WHOOP recovery is low?',
+  'How did I sleep before my best sessions this month?',
+  'Given my recovery today, should I train heavy or take it easy?',
+]
+
+function WhoopSheet({ close }) {
+  const toast = useUI(s => s.toast)
+  const [st, setSt] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => api('/api/whoop/status').then(setSt).catch(() => setSt({ available: false, connected: false }))
+  useEffect(() => {
+    load()
+    // In the native app the consent happens in Safari; coming back to the app is the moment
+    // the connection may have appeared, so look again then.
+    const onVis = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
+  const connect = async () => {
+    setBusy(true)
+    try {
+      const { url } = await api('/api/whoop/connect', { method: 'POST', body: JSON.stringify({ app: MOBILE }) })
+      // The web leaves for WHOOP and the server sends it back to Settings. The native app cannot
+      // hand its bearer to a page, so the consent opens in the system browser and the app waits.
+      if (MOBILE) { window.open(url, '_blank'); toast(t('Finish in the browser, then come back here.')) }
+      else window.location.assign(url)
+    } catch (e) { toast(e.message) }
+    finally { setBusy(false) }
+  }
+
+  const disconnect = () => confirmSheet({
+    title: t('Disconnect {0}?', 'WHOOP'),
+    message: t('Assistants stop seeing your recovery, sleep and strain. You can connect it again whenever you like.'),
+    confirmText: t('Disconnect'), danger: true,
+    onConfirm: () => api('/api/whoop/disconnect', { method: 'POST', body: '{}' })
+      .then(() => { toast(t('{0} disconnected', 'WHOOP')); load() })
+      .catch(e => toast(e.message)),
+  })
+
+  return <>
+    <h3>WHOOP</h3>
+    <div className="muted small" style={{ lineHeight: 1.5, marginBottom: 14 }}>
+      {t('Connect your WHOOP account and Claude or ChatGPT can read your recovery, HRV, sleep and strain next to your workouts — and answer questions that need both.')}
+    </div>
+
+    <Section footer={t('Read-only: nothing is ever written to WHOOP. Disconnecting also revokes this app’s access on WHOOP’s side.')}>
+      {st === null ? <Row title={'…'} />
+        : st.connected
+          ? <Row icon="heart" iconTint="var(--green)" title={st.name ? t('Connected as {0}', st.name) : t('Connected to WHOOP')}
+              subtitle={st.since ? t('Connected {0}', new Date(st.since).toLocaleDateString()) : null}
+              value={t('Disconnect')} onClick={disconnect} />
+          : <Row icon="link" iconTint="var(--grey)" title={t('Connect WHOOP')} accessory="chevron"
+              onClick={busy ? undefined : connect} />}
+    </Section>
+
+    <div style={{ fontWeight: 600, marginBottom: 6 }}>{t('Try asking')}</div>
+    <div className="small muted" style={{ display: 'grid', gap: 6, marginBottom: 18 }}>
+      {WHOOP_EXAMPLES.map(e => <div key={e}>“{t(e)}”</div>)}
+    </div>
+    <Button variant="primary" onClick={close}>{t('Done')}</Button>
+  </>
+}
+
 /* ---------- Claude & ChatGPT (MCP connector) ---------- */
 // How to connect an assistant, and which ones are connected. The steps are the assistants' own
 // screens, which they rename now and then — so they are written as "where to look" rather than

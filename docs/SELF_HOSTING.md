@@ -194,6 +194,24 @@ It needs three things on top of a normal install:
    `/.well-known/openid-configuration…` to the api, not only `/api/`. The bundled `nginx.conf`
    already does; with Caddy, add `handle /.well-known/oauth-* { reverse_proxy api:3000 }`.
 
+### WHOOP (optional)
+
+With WHOOP app credentials set, **Settings → Account → WHOOP** lets each profile connect its own
+WHOOP account, and the connector gains five read-only tools — `whoop_recovery`, `whoop_sleep`,
+`whoop_strain`, `whoop_workouts` and `training_vs_recovery`, which lines each day's gym session
+up with that morning's recovery and the night before it.
+
+1. Create an app at [developer.whoop.com](https://developer.whoop.com) with every `read:*` scope
+   and the redirect URI `https://your-domain/api/whoop/callback` (exactly — WHOOP compares it
+   byte for byte).
+2. Set `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` on the api and restart it.
+   `WHOOP_REDIRECT_URI` overrides the redirect if the api is not reached at `ORIGIN`.
+
+Tokens are stored per profile in `$DATA_DIR/whoop-<uid>.json`, encrypted with a key derived from
+`$DATA_DIR/secret` — back the two up together or the connection reads as gone and has to be made
+again. Nothing is ever written to WHOOP (its API has no write scopes); finished workouts reach
+WHOOP from the iPhone app through Apple Health instead.
+
 ## 5. Backups
 
 Everything is in `./data`:

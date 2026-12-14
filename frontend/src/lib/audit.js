@@ -53,7 +53,10 @@ const LABELS = {
   'admin.denied': 'Blocked from the admin dashboard',
   'admin.coach.config': 'Changed Coach settings',
   'admin.coach.connect': 'Connected a Coach provider',
-  'admin.coach.disconnect': 'Disconnected the Coach provider'
+  'admin.coach.disconnect': 'Disconnected the Coach provider',
+  'auth.whoop.connect.ok': 'Connected WHOOP',
+  'auth.whoop.connect.fail': 'WHOOP connection failed',
+  'auth.whoop.disconnect': 'Disconnected WHOOP'
 }
 // An unknown event is shown raw rather than dropped or rendered as "undefined": a dashboard
 // that is one version behind the server should still say *something* truthful.

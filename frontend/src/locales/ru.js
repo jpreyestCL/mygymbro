@@ -806,4 +806,18 @@ export default {
   "Your workout history, set by set": "История тренировок, подход за подходом",
   "Your body-weight log": "Журнал веса тела",
   "Estimated 1RMs and muscle balance": "Расчётные 1ПМ и баланс мышц",
+  // WHOOP
+  "Do I lift worse when my WHOOP recovery is low?": "Поднимаю ли я хуже, когда восстановление WHOOP низкое?",
+  "How did I sleep before my best sessions this month?": "Как я спал перед лучшими тренировками в этом месяце?",
+  "Given my recovery today, should I train heavy or take it easy?": "С учётом сегодняшнего восстановления — тренироваться тяжело или полегче?",
+  "Finish in the browser, then come back here.": "Завершите в браузере и вернитесь сюда.",
+  "Assistants stop seeing your recovery, sleep and strain. You can connect it again whenever you like.": "Ассистенты перестанут видеть ваше восстановление, сон и нагрузку. Подключить снова можно в любой момент.",
+  "Connect your WHOOP account and Claude or ChatGPT can read your recovery, HRV, sleep and strain next to your workouts — and answer questions that need both.": "Подключите аккаунт WHOOP, и Claude или ChatGPT смогут читать восстановление, HRV, сон и нагрузку рядом с тренировками — и отвечать на вопросы, где нужно и то и другое.",
+  "Read-only: nothing is ever written to WHOOP. Disconnecting also revokes this app’s access on WHOOP’s side.": "Только чтение: в WHOOP ничего не записывается. Отключение также отзывает доступ этого приложения в WHOOP.",
+  "Connected as {0}": "Подключено как {0}",
+  "Connected to WHOOP": "Подключено к WHOOP",
+  "Connect WHOOP": "Подключить WHOOP",
+  "WHOOP connected": "WHOOP подключён",
+  "Could not connect WHOOP": "Не удалось подключить WHOOP",
+  "Recovery, sleep and strain for your AI assistant": "Восстановление, сон и нагрузка для вашего ИИ-ассистента",
 }

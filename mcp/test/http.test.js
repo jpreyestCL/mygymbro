@@ -34,11 +34,34 @@ describe('handleMcpRequest', () => {
     expect(body.result.instructions).toMatch(/read-only/i)
   })
 
-  test('lists all eight tools, each marked read-only', async () => {
+  test('lists the eight gym-log tools and the five WHOOP ones, each marked read-only', async () => {
     const res = await handleMcpRequest(rpc('tools/list'), profile('a', 'Push'))
     const { result } = await res.json()
-    expect(result.tools).toHaveLength(8)
+    expect(result.tools).toHaveLength(13)
     for (const t of result.tools) expect(t.annotations?.readOnlyHint).toBe(true)
+    expect(result.tools.filter(t => t.annotations?.openWorldHint).map(t => t.name).sort())
+      .toEqual(['training_vs_recovery', 'whoop_recovery', 'whoop_sleep', 'whoop_strain', 'whoop_workouts'])
+  })
+
+  test('a WHOOP tool reads through the reader handed in with the profile, and only that one', async () => {
+    const reader = who => ({
+      cycles: async () => [], sleeps: async () => [], workouts: async () => [],
+      recoveries: async () => [{ cycle_id: 1, sleep_id: null, created_at: '2026-12-08T10:00:00.000Z', score_state: 'SCORED', score: { recovery_score: who === 'ana' ? 90 : 20 } }],
+    })
+    const args = { from: '2026-12-08', to: '2026-12-08' }
+    const [a, b] = await Promise.all([
+      call('whoop_recovery', args, { ...profile('ana', 'x'), whoop: reader('ana') }),
+      call('whoop_recovery', args, { ...profile('ben', 'x'), whoop: reader('ben') }),
+    ])
+    expect(a.days[0].recovery_pct).toBe(90)
+    expect(b.days[0].recovery_pct).toBe(20)
+  })
+
+  test('a WHOOP tool without a connection is a tool error that says what to do', async () => {
+    const res = await handleMcpRequest(rpc('tools/call', { name: 'whoop_sleep', arguments: {} }), profile('a', 'Push'))
+    const body = await res.json()
+    expect(body.result.isError).toBe(true)
+    expect(body.result.content[0].text).toMatch(/^WHOOP_NOT_CONNECTED: .*Settings → WHOOP/)
   })
 
   test('reads the profile it was handed', async () => {

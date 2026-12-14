@@ -806,4 +806,18 @@ export default {
   "Your workout history, set by set": "Set set antrenman geçmişin",
   "Your body-weight log": "Vücut ağırlığı kaydın",
   "Estimated 1RMs and muscle balance": "Tahmini 1RM'ler ve kas dengesi",
+  // WHOOP
+  "Do I lift worse when my WHOOP recovery is low?": "WHOOP toparlanmam düşükken daha mı kötü kaldırıyorum?",
+  "How did I sleep before my best sessions this month?": "Bu ay en iyi antrenmanlarımdan önce nasıl uyudum?",
+  "Given my recovery today, should I train heavy or take it easy?": "Bugünkü toparlanmama göre ağır mı çalışayım, hafif mi?",
+  "Finish in the browser, then come back here.": "Tarayıcıda bitirip buraya geri dön.",
+  "Assistants stop seeing your recovery, sleep and strain. You can connect it again whenever you like.": "Asistanlar toparlanmanı, uykunu ve yüklenmeni artık göremez. İstediğin zaman yeniden bağlayabilirsin.",
+  "Connect your WHOOP account and Claude or ChatGPT can read your recovery, HRV, sleep and strain next to your workouts — and answer questions that need both.": "WHOOP hesabını bağla; Claude veya ChatGPT toparlanmanı, HRV’ni, uykunu ve yüklenmeni antrenmanlarının yanında okuyabilsin ve ikisini de gerektiren soruları yanıtlasın.",
+  "Read-only: nothing is ever written to WHOOP. Disconnecting also revokes this app’s access on WHOOP’s side.": "Salt okunur: WHOOP’a hiçbir şey yazılmaz. Bağlantıyı kesmek bu uygulamanın WHOOP erişimini de iptal eder.",
+  "Connected as {0}": "{0} olarak bağlı",
+  "Connected to WHOOP": "WHOOP’a bağlı",
+  "Connect WHOOP": "WHOOP’u bağla",
+  "WHOOP connected": "WHOOP bağlandı",
+  "Could not connect WHOOP": "WHOOP bağlanamadı",
+  "Recovery, sleep and strain for your AI assistant": "Yapay zekâ asistanın için toparlanma, uyku ve yüklenme",
 }

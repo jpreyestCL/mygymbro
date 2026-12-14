@@ -190,7 +190,9 @@ const scope = new AsyncLocalStorage()
 export function withProfile(profile, fn) {
   const state = profile.state ? withDefaults(profile.state) : null
   const user = { id: profile.user.id, name: profile.user.name || 'Profile', created: profile.user.created || null }
-  return scope.run({ state, user }, fn)
+  // The WHOOP reader, when the api found a connection for this profile. Never a token: it is a
+  // set of functions already bound to the profile (api/whoop.js readerFor).
+  return scope.run({ state, user, whoop: profile.whoop || null }, fn)
 }
 
 /* ---------- public surface ---------- */
@@ -231,6 +233,11 @@ export function getUser() {
   // db.json has no users in this fork (Postgres owns identity), so the fallback is the norm
   // rather than the exception. The uid is the only thing the tools actually need.
   return u ? { id: u.id, name: u.name, created: u.created || null } : { id: _uid, name: 'Profile', created: null }
+}
+
+// The WHOOP reader for this request, or null — always null over stdio, which has no api behind it.
+export function getWhoop() {
+  return scope.getStore()?.whoop || null
 }
 
 export const dataDir = () => DATA_DIR
