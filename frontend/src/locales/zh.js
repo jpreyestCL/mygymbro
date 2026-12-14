@@ -806,4 +806,18 @@ export default {
   "Your workout history, set by set": "你的训练历史，逐组记录",
   "Your body-weight log": "你的体重记录",
   "Estimated 1RMs and muscle balance": "预估 1RM 和肌肉平衡",
+  // WHOOP
+  "Do I lift worse when my WHOOP recovery is low?": "WHOOP 恢复度低时我的力量表现会变差吗？",
+  "How did I sleep before my best sessions this month?": "本月最好的几次训练前我睡得怎么样？",
+  "Given my recovery today, should I train heavy or take it easy?": "按今天的恢复情况，我该大重量训练还是轻松一点？",
+  "Finish in the browser, then come back here.": "在浏览器中完成，然后回到这里。",
+  "Assistants stop seeing your recovery, sleep and strain. You can connect it again whenever you like.": "助手将无法再看到你的恢复、睡眠和负荷。你可以随时重新连接。",
+  "Connect your WHOOP account and Claude or ChatGPT can read your recovery, HRV, sleep and strain next to your workouts — and answer questions that need both.": "连接你的 WHOOP 账户后，Claude 或 ChatGPT 可以在你的训练旁读取恢复、HRV、睡眠和负荷，并回答需要两者结合的问题。",
+  "Read-only: nothing is ever written to WHOOP. Disconnecting also revokes this app’s access on WHOOP’s side.": "只读：不会向 WHOOP 写入任何内容。断开连接也会在 WHOOP 端撤销本应用的访问权限。",
+  "Connected as {0}": "已连接为 {0}",
+  "Connected to WHOOP": "已连接 WHOOP",
+  "Connect WHOOP": "连接 WHOOP",
+  "WHOOP connected": "WHOOP 已连接",
+  "Could not connect WHOOP": "无法连接 WHOOP",
+  "Recovery, sleep and strain for your AI assistant": "为你的 AI 助手提供恢复、睡眠和负荷数据",
 }

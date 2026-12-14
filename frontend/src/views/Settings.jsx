@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useStore, DEF, hasData } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { ACCENTS, todayISO, localTZ } from '../lib/format.js'
@@ -12,7 +12,7 @@ import { DEMO, REPO } from '../lib/demo.js'
 import { socialLogin, socialProviders } from '../lib/social.js'
 import { healthAvailable } from '../lib/native.js'
 import { MOBILE, shareExport, syncReminder } from '../lib/mobile.js'
-import { loadStarterPlan, confirmSheet, importFromApp, recoveryEmailSheet, healthSheet, assistantsSheet } from '../sheets.jsx'
+import { loadStarterPlan, confirmSheet, importFromApp, recoveryEmailSheet, healthSheet, assistantsSheet, whoopSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Section, Row, SelectRow, Switch, Segmented, Button, TextField } from '../components/ui.jsx'
 
@@ -33,6 +33,17 @@ export default function Settings() {
   // throws on render and takes the whole screen down with it.
   useEffect(() => { loadConfig() }, [loadConfig])
   const toast = useUI(s => s.toast)
+  // Back from WHOOP's consent page: the server lands the web app on #/settings?whoop=…. Say how
+  // it went, reopen the sheet so the new state is visible, and drop the flag so a reload or the
+  // back button does not announce it twice.
+  const loc = useLocation()
+  useEffect(() => {
+    const r = new URLSearchParams(loc.search).get('whoop')
+    if (!r) return
+    nav('/settings', { replace: true })
+    toast(r === 'connected' ? t('WHOOP connected') : t('Could not connect WHOOP'))
+    whoopSheet()
+  }, [loc.search])
   const fileRef = useRef(null)
   const importRef = useRef(null)
   const wakeOK = wakeLockSupported()
@@ -124,6 +135,10 @@ export default function Settings() {
         {config?.mcp && <Row icon="sparkles" iconTint="var(--indigo)" title={t('Claude & ChatGPT')}
           subtitle={t('Let an AI assistant read your training data')} accessory="chevron"
           onClick={() => assistantsSheet(config.mcp)} />}
+        {/* WHOOP only reaches anyone through the connector, so it is offered only beside it. */}
+        {config?.mcp && config?.whoop && <Row icon="heart" iconTint="var(--red)" title="WHOOP"
+          subtitle={t('Recovery, sleep and strain for your AI assistant')} accessory="chevron"
+          onClick={whoopSheet} />}
         {user.admin && <Row icon="wrench" iconTint="var(--indigo)" title={t('Admin dashboard')} accessory="chevron" onClick={() => nav('/admin')} />}
         <Row icon="signOut" iconTint="var(--red)" title={t('Sign out')} danger onClick={() => confirmSheet({ title: t('Sign out?'), message: t('Your data is synced to your profile first, then cleared from this device.'), confirmText: t('Sign out'), danger: true, onConfirm: () => { signOut(); nav('/home') } })} />
         <Row icon="shield" iconTint="var(--red)" title={t('Sign out everywhere')} subtitle={t('Ends this profile’s sessions on all your devices.')} danger onClick={signOutEverywhere} />

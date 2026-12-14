@@ -806,4 +806,18 @@ export default {
   "Your workout history, set by set": "आपका वर्कआउट इतिहास, सेट दर सेट",
   "Your body-weight log": "आपका शरीर-वज़न लॉग",
   "Estimated 1RMs and muscle balance": "अनुमानित 1RM और मसल बैलेंस",
+  // WHOOP
+  "Do I lift worse when my WHOOP recovery is low?": "क्या WHOOP रिकवरी कम होने पर मैं कम वज़न उठा पाता हूँ?",
+  "How did I sleep before my best sessions this month?": "इस महीने अपने सबसे अच्छे सेशन से पहले मैं कैसे सोया?",
+  "Given my recovery today, should I train heavy or take it easy?": "आज की रिकवरी देखते हुए, भारी ट्रेनिंग करूँ या हल्का रखूँ?",
+  "Finish in the browser, then come back here.": "ब्राउज़र में पूरा करें, फिर यहाँ लौटें।",
+  "Assistants stop seeing your recovery, sleep and strain. You can connect it again whenever you like.": "असिस्टेंट अब आपकी रिकवरी, नींद और स्ट्रेन नहीं देख पाएँगे। आप कभी भी फिर से कनेक्ट कर सकते हैं।",
+  "Connect your WHOOP account and Claude or ChatGPT can read your recovery, HRV, sleep and strain next to your workouts — and answer questions that need both.": "अपना WHOOP खाता कनेक्ट करें, ताकि Claude या ChatGPT आपके वर्कआउट के साथ रिकवरी, HRV, नींद और स्ट्रेन पढ़ सकें — और दोनों से जुड़े सवालों के जवाब दे सकें।",
+  "Read-only: nothing is ever written to WHOOP. Disconnecting also revokes this app’s access on WHOOP’s side.": "केवल पढ़ने के लिए: WHOOP में कभी कुछ नहीं लिखा जाता। डिस्कनेक्ट करने से WHOOP पर इस ऐप की पहुँच भी रद्द हो जाती है।",
+  "Connected as {0}": "{0} के रूप में कनेक्टेड",
+  "Connected to WHOOP": "WHOOP से कनेक्टेड",
+  "Connect WHOOP": "WHOOP कनेक्ट करें",
+  "WHOOP connected": "WHOOP कनेक्ट हो गया",
+  "Could not connect WHOOP": "WHOOP कनेक्ट नहीं हो सका",
+  "Recovery, sleep and strain for your AI assistant": "आपके AI असिस्टेंट के लिए रिकवरी, नींद और स्ट्रेन",
 }

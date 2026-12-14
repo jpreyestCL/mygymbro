@@ -806,4 +806,18 @@ export default {
   "Your workout history, set by set": "세트별 운동 기록",
   "Your body-weight log": "체중 기록",
   "Estimated 1RMs and muscle balance": "예상 1RM과 근육 균형",
+  // WHOOP
+  "Do I lift worse when my WHOOP recovery is low?": "WHOOP 회복도가 낮을 때 운동 수행이 더 나빠지나요?",
+  "How did I sleep before my best sessions this month?": "이번 달 최고의 운동 전에 잠은 어땠나요?",
+  "Given my recovery today, should I train heavy or take it easy?": "오늘 회복도로 보면 무겁게 할까요, 가볍게 할까요?",
+  "Finish in the browser, then come back here.": "브라우저에서 마친 뒤 여기로 돌아오세요.",
+  "Assistants stop seeing your recovery, sleep and strain. You can connect it again whenever you like.": "어시스턴트가 더 이상 회복, 수면, 스트레인을 볼 수 없습니다. 언제든 다시 연결할 수 있어요.",
+  "Connect your WHOOP account and Claude or ChatGPT can read your recovery, HRV, sleep and strain next to your workouts — and answer questions that need both.": "WHOOP 계정을 연결하면 Claude나 ChatGPT가 운동 기록과 함께 회복, HRV, 수면, 스트레인을 읽고 둘 다 필요한 질문에 답할 수 있어요.",
+  "Read-only: nothing is ever written to WHOOP. Disconnecting also revokes this app’s access on WHOOP’s side.": "읽기 전용: WHOOP에는 아무것도 기록하지 않습니다. 연결을 해제하면 WHOOP 쪽의 이 앱 접근 권한도 취소됩니다.",
+  "Connected as {0}": "{0}(으)로 연결됨",
+  "Connected to WHOOP": "WHOOP에 연결됨",
+  "Connect WHOOP": "WHOOP 연결",
+  "WHOOP connected": "WHOOP 연결됨",
+  "Could not connect WHOOP": "WHOOP를 연결할 수 없습니다",
+  "Recovery, sleep and strain for your AI assistant": "AI 어시스턴트를 위한 회복, 수면, 스트레인",
 }

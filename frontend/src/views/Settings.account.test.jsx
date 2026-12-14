@@ -43,7 +43,7 @@ vi.mock('../store/useUI.js', () => {
   const ui = { toast: () => {}, openSheet: fn => { mocks.sheet = fn } }
   return { useUI: Object.assign(sel => (sel ? sel(ui) : ui), { getState: () => ui }) }
 })
-vi.mock('react-router-dom', () => ({ useNavigate: () => () => {} }))
+vi.mock('react-router-dom', () => ({ useNavigate: () => () => {}, useLocation: () => ({ search: '' }) }))
 vi.mock('../lib/api.js', () => ({
   api: async () => ({}), webauthnOK: () => true,
   passkeyLogin: async () => ({}), passkeyRegister: async () => ({}), IS_ANDROID: false,
@@ -66,6 +66,7 @@ vi.mock('../sheets.jsx', () => ({
   loadStarterPlan: () => {}, confirmSheet: () => {}, importFromApp: () => {},
   recoveryEmailSheet: () => {}, healthSheet: () => {},
   assistantsSheet: url => { mocks.sheet = url },
+  whoopSheet: () => { mocks.sheet = 'whoop' },
 }))
 vi.mock('../components/Icon.jsx', () => ({ default: props => React.createElement('span', props) }))
 
@@ -178,5 +179,24 @@ describe('the Settings account section', () => {
     const row = [...container.querySelectorAll('.lrow')].find(r => r.textContent.includes('Claude & ChatGPT'))
     act(() => row.click())
     expect(mocks.sheet).toBe('https://gym.example/api/mcp')
+  })
+
+  // WHOOP is read only through the connector, so the row exists only beside it, and only when
+  // the server holds WHOOP app credentials (config.whoop).
+  it('offers WHOOP when the server has both MCP and WHOOP', () => {
+    mocks.user = { id: 'u1', name: 'Ada', needsRecovery: false }
+    mocks.config = { social: [], mcp: 'https://gym.example/api/mcp', whoop: true }
+    render()
+    const row = [...container.querySelectorAll('.lrow')].find(r => r.textContent.includes('WHOOP'))
+    act(() => row.click())
+    expect(mocks.sheet).toBe('whoop')
+  })
+
+  it('does not offer WHOOP without the connector, or without WHOOP credentials', () => {
+    mocks.user = { id: 'u1', name: 'Ada', needsRecovery: false }
+    mocks.config = { social: [], mcp: null, whoop: true }
+    expect(render()).not.toContain('WHOOP')
+    mocks.config = { social: [], mcp: 'https://gym.example/api/mcp', whoop: false }
+    expect(render()).not.toContain('WHOOP')
   })
 })

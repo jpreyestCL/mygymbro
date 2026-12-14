@@ -232,6 +232,16 @@ against, and the `bearer()` plugin already accepts `Authorization: Bearer …` t
 moved to Postgres but training data did not, so local mode works unchanged — only the uid lookup
 differs (there are no `users` in `db.json` any more; it resolves from the state files).
 
+**WHOOP rides on the same connector.** `api/whoop.js` does OAuth with the person's WHOOP account
+(Settings → WHOOP, only when `WHOOP_CLIENT_ID`/`WHOOP_CLIENT_SECRET` are set) and keeps the tokens
+encrypted in `$DATA_DIR/whoop-<uid>.json`, never in `state-<uid>.json` (that syncs and exports).
+`/api/mcp` hands the tools a `readerFor(uid)` — functions bound to the profile, no token — and
+`mcp/src/whoop.js` adds five read-only tools over it. WHOOP **rotates refresh tokens**, so refreshes
+are serialised per profile: two racing refreshes spend one token twice and kill the connection.
+WHOOP data is dated through the sleep (a night belongs to the morning it ended, and its recovery
+and cycle with it), not through a cycle's own `start`. `api/test/whoop.test.js` and
+`mcp/test/whoop.test.js` pin both.
+
 Two things to keep in mind before touching it:
 
 - **It imports `frontend/src/lib/*` under plain Node.** Anything Vite-only in that import graph
