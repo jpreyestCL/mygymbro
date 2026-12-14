@@ -16,6 +16,16 @@ import { auth, pool } from './auth.js'
 
 const dry = process.argv.includes('--dry-run')
 try {
+  // Better Auth 1.7.0–1.7.2 created account.issuer NOT NULL; later versions never write it and
+  // refuse to start against it (SCHEMA_MISMATCH), which takes every sign-in down — that is what
+  // happened on the first deploy past 1.7.1. Relaxing the constraint keeps the stored values and
+  // is a no-op on a database that never had the column.
+  if (!dry) {
+    await pool.query(`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'account' AND column_name = 'issuer' AND is_nullable = 'NO')
+      THEN ALTER TABLE account ALTER COLUMN issuer DROP NOT NULL; END IF; END $$`)
+  }
   const plan = await getMigrations(auth.options)
   const created = plan.toBeCreated.map(t => t.table)
   const added = plan.toBeAdded.map(t => `${t.table}(${Object.keys(t.fields).join(', ')})`)
