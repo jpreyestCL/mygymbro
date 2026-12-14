@@ -12,7 +12,7 @@ import { DEMO, REPO } from '../lib/demo.js'
 import { socialLogin, socialProviders } from '../lib/social.js'
 import { healthAvailable } from '../lib/native.js'
 import { MOBILE, shareExport, syncReminder } from '../lib/mobile.js'
-import { loadStarterPlan, confirmSheet, importFromApp, recoveryEmailSheet, healthSheet } from '../sheets.jsx'
+import { loadStarterPlan, confirmSheet, importFromApp, recoveryEmailSheet, healthSheet, assistantsSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Section, Row, SelectRow, Switch, Segmented, Button, TextField } from '../components/ui.jsx'
 
@@ -119,6 +119,11 @@ export default function Settings() {
             ? t('Not set — without one, losing your passkey means losing this profile.')
             : user.email}
           accessory="chevron" onClick={recoveryEmailSheet} />
+        {/* Only offered when the server says MCP is on: config.mcp is the URL to paste, and is
+            null on an instance that cannot serve it (plain http, MCP_OAUTH=0). */}
+        {config?.mcp && <Row icon="sparkles" iconTint="var(--indigo)" title={t('Claude & ChatGPT')}
+          subtitle={t('Let an AI assistant read your training data')} accessory="chevron"
+          onClick={() => assistantsSheet(config.mcp)} />}
         {user.admin && <Row icon="wrench" iconTint="var(--indigo)" title={t('Admin dashboard')} accessory="chevron" onClick={() => nav('/admin')} />}
         <Row icon="signOut" iconTint="var(--red)" title={t('Sign out')} danger onClick={() => confirmSheet({ title: t('Sign out?'), message: t('Your data is synced to your profile first, then cleared from this device.'), confirmText: t('Sign out'), danger: true, onConfirm: () => { signOut(); nav('/home') } })} />
         <Row icon="shield" iconTint="var(--red)" title={t('Sign out everywhere')} subtitle={t('Ends this profile’s sessions on all your devices.')} danger onClick={signOutEverywhere} />

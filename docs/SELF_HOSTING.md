@@ -172,6 +172,28 @@ visible gap in the ids rather than a clean slate.
 Prefer to keep the whole thing off the open internet? A VPN or an auth proxy (Authelia, Cloudflare
 Access…) in front still works, and composes with the above.
 
+## Claude & ChatGPT (MCP connector)
+
+Each signed-in profile can let Claude or ChatGPT read its training data — read-only — from
+**Settings → Account → Claude & ChatGPT**, which shows the URL to paste
+(`https://your-domain/api/mcp`) and the steps for both assistants. The assistant registers
+itself, the person signs in the usual way and approves it on a consent screen; Better Auth is the
+OAuth 2.1 server, so there are no API keys to hand out. Details in `mcp/README.md`.
+
+It needs three things on top of a normal install:
+
+1. **HTTPS.** OAuth clients refuse plain http, so the feature switches itself off on an http
+   `ORIGIN` (and `MCP_OAUTH=0` switches it off on purpose).
+2. **The new tables**, once after upgrading — with the same environment as the api:
+   ```bash
+   cd api && npm run migrate:auth          # --dry-run prints the SQL instead
+   ```
+3. **The MCP package next to the api** (`cd mcp && npm ci --omit=dev`) — the slim api Docker
+   image does not contain it, and `/api/mcp` answers 503 there — and a reverse proxy that sends
+   `/.well-known/oauth-authorization-server…`, `/.well-known/oauth-protected-resource…` and
+   `/.well-known/openid-configuration…` to the api, not only `/api/`. The bundled `nginx.conf`
+   already does; with Caddy, add `handle /.well-known/oauth-* { reverse_proxy api:3000 }`.
+
 ## 5. Backups
 
 Everything is in `./data`:
@@ -230,5 +252,6 @@ downloaded media are untouched.
 | Port 8080 already used | Set `WEB_PORT=9090` in `.env` (and update `ORIGIN` for local testing). |
 | No "Notifications" option in Settings | Requires a signed-in profile and HTTPS (or `localhost`) — guest mode and plain HTTP over LAN can't subscribe. |
 | Day reminder fires at the wrong time | Toggle it off and on in Settings so it re-detects your browser's timezone (also happens automatically on every app load — see section 6). |
+| Claude/ChatGPT says it cannot connect, or loops back to sign-in | `curl https://your-domain/.well-known/oauth-protected-resource/api/mcp` must return JSON from the api (not the app's HTML) — fix the proxy rule above. Then check `npm run migrate:auth` ran and `ORIGIN` is https. |
 | Want to reset a stuck login | Delete the cookie in your browser; sessions are just signed cookies. |
 | `docker compose pull` fails with "denied" / "unauthorized" | The prebuilt images aren't published yet, or need to be, or the GHCR package is still private — build from source instead (`docker compose up -d --build`). |

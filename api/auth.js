@@ -17,6 +17,8 @@ import { betterAuth } from 'better-auth'
 import { passkey } from '@better-auth/passkey'
 import { bearer } from 'better-auth/plugins/bearer'
 import { magicLink } from 'better-auth/plugins/magic-link'
+import { jwt } from 'better-auth/plugins/jwt'
+import { mcp } from '@better-auth/mcp'
 import { send, recoveryEmail, mailEnabled } from './email.js'
 import { Pool } from 'pg'
 import crypto from 'node:crypto'
@@ -133,6 +135,65 @@ export const socialEnabled = () => Object.keys(socialProviders)
 // serving it here keeps the app from hard-coding a value that belongs to the deployment.
 export const googleIosClientId = () => process.env.GOOGLE_CLIENT_ID_IOS || null
 
+/* ---------- MCP: Claude / ChatGPT as OAuth clients ---------- */
+//
+// Claude (custom connectors) and ChatGPT (connectors) talk to a *remote* MCP server, and both
+// refuse one that is not behind OAuth 2.1: they discover the authorization server from the
+// resource, register themselves (dynamic client registration — there is no developer console a
+// user could paste a client id from), run PKCE, and send the token back as a bearer. Better
+// Auth's `mcp()` is that authorization server, layered on the identity this file already owns,
+// so connecting an assistant is "sign in the way you always do, then tap Allow" — no API keys
+// for anyone to copy around.
+//
+// The resource identifier is the MCP endpoint's own public URL. Tokens are audience-bound to it,
+// which is what stops a token minted for some other resource from being replayed at this one.
+export const MCP_RESOURCE = ORIGIN.replace(/\/+$/, '') + '/api/mcp'
+
+// `mcp()` throws at construction unless the resource is https (or http on loopback, for
+// development). A self-hosted box reached at http://192.168.x.x would otherwise fail to boot at
+// all — so the feature switches itself off there instead, loudly, and sign-in keeps working.
+// MCP_OAUTH=0 turns it off on purpose.
+const mcpResourceOk = (() => {
+  try {
+    const u = new URL(MCP_RESOURCE)
+    return u.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+  } catch { return false }
+})()
+export const MCP_OAUTH = mcpResourceOk && !/^(0|false|no|off)$/i.test(process.env.MCP_OAUTH || '')
+if (!MCP_OAUTH) {
+  console.warn(mcpResourceOk
+    ? '[auth] MCP_OAUTH is off — Claude/ChatGPT cannot connect'
+    : `[auth] MCP OAuth disabled: ${MCP_RESOURCE} is not https, and OAuth clients will not accept that`)
+}
+
+const mcpPlugins = MCP_OAUTH ? [
+  // The OAuth provider signs its access tokens with the JWT plugin's keys (JWKS at
+  // /api/auth/jwks). The header is off because nothing in this app wants a JWT on every
+  // session read; the bearer() plugin below is what the native app uses.
+  jwt({ disableSettingJwtHeader: true }),
+  mcp({
+    resource: MCP_RESOURCE,
+    // Both pages are hash routes of the SPA rather than paths of their own: the app is built
+    // with a relative base (it also ships inside Capacitor), so /oauth/login would try to load
+    // /oauth/assets/… and get index.html back. The provider appends `?<signed query>` to these,
+    // which lands inside the hash, where HashRouter hands it to the view as location.search.
+    loginPage: '/#/oauth/login',
+    consentPage: '/#/oauth/consent',
+    // Claude and ChatGPT register themselves on first connect; neither can hold a secret, so
+    // they register as public clients and PKCE (S256, required by default) is what protects
+    // the code. Anyone can register a client this way — which is fine, because a client can do
+    // nothing until a signed-in person approves it on the consent screen, which names it.
+    allowDynamicClientRegistration: true,
+    allowUnauthenticatedClientRegistration: true,
+    // Neither client reliably says application_type; "web" would reject a native loopback
+    // redirect (Claude Desktop / Claude Code), so infer it from the redirect URIs instead.
+    clientRegistrationDefaultApplicationType: 'infer',
+    // offline_access is what earns a refresh token, so a connector keeps working past the
+    // hour an access token lives without sending the person back through sign-in.
+    scopes: ['openid', 'profile', 'email', 'offline_access'],
+  }),
+] : []
+
 // Exported so the admin views can read the user table directly. Better Auth owns writes to
 // identity; these are read-mostly views the app already had.
 export const pool = new Pool({ connectionString: process.env.DATABASE_URL })
@@ -143,6 +204,9 @@ export const auth = betterAuth({
   basePath: '/api/auth',
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins: TRUSTED,
+  // The JWT plugin's own /token mints a session JWT; the OAuth provider's token endpoint is
+  // /oauth2/token, and the two must not both be reachable or clients get the wrong kind.
+  ...(MCP_OAUTH ? { disabledPaths: ['/token'] } : {}),
   // Email/password is deliberately off: the whole point of this app's sign-in is that there
   // is no password to phish or reuse. Email exists only as a recovery channel, added later.
   emailAndPassword: { enabled: false },
@@ -254,6 +318,7 @@ export const auth = betterAuth({
     // Native apps get a token in a `set-auth-token` response header and send it back as
     // `Authorization: Bearer …`, because cookies do not survive the origin change.
     bearer(),
+    ...mcpPlugins,
   ],
 })
 

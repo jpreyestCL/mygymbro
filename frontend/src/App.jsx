@@ -30,6 +30,9 @@ import Admin from './views/Admin.jsx'
 import Coach from './views/Coach.jsx'
 import CoachIntake from './views/CoachIntake.jsx'
 import CoachProposal from './views/CoachProposal.jsx'
+import OAuth from './views/OAuth.jsx'
+import { takePending, resumeUrl } from './lib/oauth-flow.js'
+import { API_BASE } from './lib/api.js'
 
 bindUI(useUI)   // lets the shared controls open sheets without importing the store at module scope
 
@@ -55,6 +58,26 @@ function Shell() {
   useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
   // bound to the workout, not to the route — checking Stats mid-session keeps the screen on
   useWakeLock(!!S.active && S.keepAwake !== false)
+
+  // Claude / ChatGPT asking for access over MCP (views/OAuth.jsx). Web only: the assistant opens
+  // this in a browser, never inside the native app.
+  const isOAuth = !MOBILE && loc.pathname.startsWith('/oauth/')
+  // Apple and Google sign-in leave the page and come back to "/", dropping the OAuth screen they
+  // started from. The request was stashed before leaving; once signed in, pick it back up.
+  useEffect(() => {
+    if (MOBILE || !user || isOAuth) return
+    const q = takePending(sessionStorage)
+    if (q) window.location.assign(resumeUrl(q, API_BASE))
+  }, [user, isOAuth])
+
+  // No tab bar, no rest timer: this screen belongs to the assistant's flow, not to the app.
+  if (isOAuth) return (
+    <>
+      <div id="app" className="vfade"><ErrorBoundary><OAuth /></ErrorBoundary></div>
+      <Modals />
+      <Toast />
+    </>
+  )
 
   const authed = user || isGuest
   if (!ready && !authed) return (

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "MCP (Model Context Protocol) bridge for openGym \u2014 lets an external LLM read your routines, workouts, body-weight log, estimated 1RMs and muscle balance from your self-hosted data. Read-only, stdio transport; no extra container.",
+  "description": "MCP (Model Context Protocol) bridge for openGym — lets an external LLM read your routines, workouts, body-weight log, estimated 1RMs and muscle balance. Read-only. stdio for a local client; Streamable HTTP (mounted by the api at /api/mcp, behind OAuth) for Claude and ChatGPT connectors.",
   "license": "AGPL-3.0-or-later",
   "main": "src/index.js",
   "bin": {
@@ -15,7 +15,7 @@
     "check:node-loadable": "node scripts/check-node-loadable.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
