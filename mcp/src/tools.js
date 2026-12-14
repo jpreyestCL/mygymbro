@@ -9,7 +9,7 @@ import {
 import {
   modeOf, workoutVolume, setsDone, effectiveRoutine, effectiveRoutineId
 } from '../../frontend/src/lib/history.js'
-import { EXIDX, exOr } from '../../frontend/src/lib/exercises.js'
+import { allExercises, EXIDX, exOr } from '../../frontend/src/lib/exercises.js'
 import {
   estimate1RM, best1RM, e1rmSeries, DEFAULT_FORMULA, REP_CAP
 } from '../../frontend/src/lib/onerm.js'
@@ -111,6 +111,7 @@ export const getRoutine = {
     if (!S) return noState()
     const r = (S.routines || []).find(x => x.id === routine_id)
     if (!r) { const e = new Error(`no routine with id ${JSON.stringify(routine_id)}`); e.code = 'ENOENT'; throw e }
+    const catalog = new Map(allExercises(S).map(ex => [ex.id, ex]))
     return {
       id: r.id,
       name: r.name,
@@ -119,7 +120,7 @@ export const getRoutine = {
       policy_name: policyName(r.policy || 'off'),
       unit: S.unit || 'kg',
       exercises: (r.ex || []).map((cfg, i) => {
-        const ex = exOr(cfg.id)
+        const ex = catalog.get(cfg.id) || exOr(cfg.id)
         const mode = modeOf(cfg)
         return {
           position: i + 1,
@@ -128,6 +129,7 @@ export const getRoutine = {
           body_part: ex.bp || null,
           mode,
           sets: cfg.sets || 1,
+          rest_seconds: cfg.restSec,
           reps: mode === 'reps' ? (cfg.reps || 0) : undefined,
           reps_min: mode === 'reps' && cfg.repsMin != null ? cfg.repsMin : undefined,
           sec: mode === 'time' ? (cfg.sec || 0) : undefined,
@@ -148,13 +150,23 @@ export const getRoutine = {
 export const getWeekPlan = {
   name: 'get_week_plan',
   description: 'Show the user\'s weekly plan: which routine (if any) is assigned to each weekday, keyed by JS getDay() (Sunday=0, Monday=1, … Saturday=6 — the same convention the openGym state file uses). Also reports today\'s date and what routine applies today, accounting for one-off overrides the user may have set for a specific date (a "rest" override cancels the day).',
-  schema: {},
-  handler: () => {
+  schema: { time_zone: z.string().max(100).optional().describe('The user’s IANA time zone, for example America/Santiago') },
+  handler: ({ time_zone } = {}) => {
     const S = getState()
     if (!S) return noState()
-    const today = new Date()
-    const isoToday = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0')
-    const todayWd = today.getDay()
+    const zone = time_zone || S.reminder?.tz || undefined
+    let parts
+    try {
+      parts = new Intl.DateTimeFormat('en', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date())
+    } catch {
+      const error = new Error('Use a valid IANA time zone, for example America/Santiago.')
+      error.code = 'INVALID_TIME_ZONE'
+      throw error
+    }
+    const fields = Object.fromEntries(parts.map(p => [p.type, p.value]))
+    const isoToday = `${fields.year}-${fields.month}-${fields.day}`
+    const todayWd = new Date(isoToday + 'T12:00:00Z').getUTCDay()
     return {
       today: isoToday,
       weekdays: [0, 1, 2, 3, 4, 5, 6].map(d => {

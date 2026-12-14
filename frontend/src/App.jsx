@@ -142,15 +142,15 @@ export default function App() {
   // Throttled, unless the pull brought in a change to the log; a no-op unless switched on.
   const ready = useStore(s => s.ready)
   useEffect(() => {
-    if (!MOBILE || !ready) return
+    if (!ready) return
     const getS = () => useStore.getState().S
     const logKey = () => { const S = getS(); return JSON.stringify([(S.workouts || []).map(w => w.id), S.deletedWorkouts || []]) }
-    syncHealthWorkouts(getS)
+    if (MOBILE) syncHealthWorkouts(getS)
     const onVisible = async () => {
       if (document.visibilityState !== 'visible') return
-      const before = logKey()
+      const before = MOBILE ? logKey() : null
       await useStore.getState().resumeSync()
-      syncHealthWorkouts(getS, { force: logKey() !== before })
+      if (MOBILE) syncHealthWorkouts(getS, { force: logKey() !== before })
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)

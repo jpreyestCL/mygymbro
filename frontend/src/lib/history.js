@@ -213,6 +213,7 @@ export function buildSets(S, cfg, options = {}) {
   // Freestyle reproduces the load of each matching set from last time; a planned session
   // prefers the confirmed working weight, which is the number the user signed off on.
   const preferLast = !!options.preferLast
+  const prescribed = !!options.prescribed
   const last = lastEntryFor(S, cfg.id)
   const n = Math.max(1, cfg.sets || 1)
   const mode = modeOf(cfg)
@@ -222,8 +223,9 @@ export function buildSets(S, cfg, options = {}) {
 
   if (mode === 'cardio') {
     for (let i = 0; i < n; i++) {
-      const prev = prevAt(i)
-      sets.push({ min: prev ? prev.min : (cfg.min || 20), speed: prev ? prev.speed : (cfg.speed || 8), done: false })
+      const prev = prescribed ? null : prevAt(i)
+      const speed = prescribed ? (cfg.speed ?? 0) : (cfg.speed || 8)
+      sets.push({ min: prev ? prev.min : (cfg.min || 20), speed: prev ? prev.speed : speed, done: false })
     }
     return sets
   }
@@ -234,8 +236,8 @@ export function buildSets(S, cfg, options = {}) {
       const prev = prevAt(i)
       const carried = prev && prev.sec > 0 ? prev : null
       const to = unitForEx(S, cfg.id)
-      const wBaseVal = carried ? wBase(S, carried) : (cfg.weight || 0)
-      const set = { sec: carried ? carried.sec : (cfg.sec || 45), w: convertFromBase(S, wBaseVal, to), done: false }
+      const wBaseVal = prescribed && cfg.weight != null ? cfg.weight : (carried ? wBase(S, carried) : (cfg.weight || 0))
+      const set = { sec: !prescribed && carried ? carried.sec : (cfg.sec || 45), w: convertFromBase(S, wBaseVal, to), done: false }
       if (to !== baseUnit(S)) set.u = to
       sets.push(set)
     }
@@ -249,9 +251,10 @@ export function buildSets(S, cfg, options = {}) {
   for (let i = 0; i < n; i++) {
     const prev = prevAt(i)
     const usable = prev && prev.r > 0 ? prev : null
-    const base = preferLast && usable ? wBase(S, usable)
+    const base = prescribed && cfg.weight != null ? cfg.weight
+      : preferLast && usable ? wBase(S, usable)
       : (conf && conf.w > 0 ? conf.w : (usable ? wBase(S, usable) : cfg.weight))
-    const set = { w: convertFromBase(S, base, to), r: usable ? usable.r : cfg.reps, done: false }
+    const set = { w: convertFromBase(S, base, to), r: !prescribed && usable ? usable.r : cfg.reps, done: false }
     if (to !== baseUnit(S)) set.u = to
     sets.push(set)
   }

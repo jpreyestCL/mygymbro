@@ -379,11 +379,17 @@ function ActiveWorkout() {
       setsDone: setsDoneActive(fresh), setsTotal: fresh.entries.reduce((n, e) => n + e.sets.length, 0),
     })
 
+    const restSeconds = fresh.entries[idx].target?.restSec ?? S.restSec
+    const startPlannedRest = () => {
+      if (restSeconds > 0) startRest(restSeconds, restLabels())
+      else stopRest()
+    }
+
     // Singleton units are ordinary exercises: preserve their historical between-set rest,
     // while final sets finish quietly and never enter superset navigation.
     if (freshUnitDone) stopRest()
     if (!freshUnit || freshUnit.length <= 1) {
-      if (!freshUnitDone) startRest(S.restSec, restLabels())
+      if (!freshUnitDone) startPlannedRest()
       return
     }
 
@@ -394,12 +400,12 @@ function ActiveWorkout() {
         const nextUnit = freshUnits[freshUnitIdx + 1]
         // The top-weight sheet's explicit "Just close" path owns the choice not to advance.
         if (!askTop && nextUnit?.length) update(s => { if (s.active) s.active.cur = nextUnit[0] })
-        startRest(S.restSec, restLabels())
+        startPlannedRest()
       }
     } else {
       if (step.nextIdx != null) update(s => { if (s.active) s.active.cur = step.nextIdx })
       // A superset rests once the round is through both exercises, not between them.
-      if (step.roundDone) startRest(S.restSec, restLabels())
+      if (step.roundDone) startPlannedRest()
     }
   }
 

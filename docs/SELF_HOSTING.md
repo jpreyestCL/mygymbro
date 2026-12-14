@@ -174,7 +174,7 @@ Access…) in front still works, and composes with the above.
 
 ## Claude & ChatGPT (MCP connector)
 
-Each signed-in profile can let Claude or ChatGPT read its training data — read-only — from
+Each signed-in profile can let Claude or ChatGPT read its training data from
 **Settings → Account → Claude & ChatGPT**, which shows the URL to paste
 (`https://your-domain/api/mcp`) and the steps for both assistants. The assistant registers
 itself, the person signs in the usual way and approves it on a consent screen; Better Auth is the
@@ -193,6 +193,15 @@ It needs three things on top of a normal install:
    `/.well-known/oauth-authorization-server…`, `/.well-known/oauth-protected-resource…` and
    `/.well-known/openid-configuration…` to the api, not only `/api/`. The bundled `nginx.conf`
    already does; with Caddy, add `handle /.well-known/oauth-* { reverse_proxy api:3000 }`.
+
+### Create routines from a connected assistant
+
+In **Settings → Account → Claude & ChatGPT**, enable **Allow routine creation** for
+the assistant you want to grant access to. Ask it to create a session using your
+recent workouts and, if connected, your WHOOP recovery and sleep. The hosted MCP
+can search the exercise catalog, save a new routine, and assign it to a calendar
+date. Creating a routine does not log a workout. A date with an existing plan
+requires an explicit replacement request.
 
 ### WHOOP (optional)
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useStore } from './store/useStore.js'
 import { api } from './lib/api.js'
 import { useUI } from './store/useUI.js'
@@ -1127,7 +1127,7 @@ export function beginWorkout(routineId, bw) {
   // kept on the entry purely so the workout can explain the number it chose.
   const entries = (r ? r.ex : []).map(cfg => {
     const plan = nextPrescription(st, cfg, r)
-    return { id: cfg.id, sg: cfg.sg, target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg), plan) }
+    return { id: cfg.id, sg: cfg.sg, target: { ...cfg }, plan, sets: applyPrescription(buildSets(st, cfg, { prescribed: r.prescribed }), plan) }
   })
   update(s => {
     s.active = { id: uid(), d: todayISO(), start: Date.now(), routineId, name: r ? r.name : t('Freestyle'), bw: bw || null, cur: 0, entries }
@@ -1401,6 +1401,7 @@ const EXAMPLES = [
   'How has my bench press progressed over the last two months?',
   'Which muscle groups have I been neglecting lately?',
   'Look at my last four weeks and suggest what to change next week.',
+  'Use my recent workouts and WHOOP recovery to create a 45-minute routine for today.',
 ]
 
 function Steps({ title, steps }) {
@@ -1415,12 +1416,24 @@ function Steps({ title, steps }) {
 function AssistantsSheet({ url, close }) {
   const toast = useUI(s => s.toast)
   const [conns, setConns] = useState(null)
+  const [busy, setBusy] = useState(false)
   const load = () => api('/api/mcp/connections').then(r => setConns(r.connections || [])).catch(() => setConns([]))
   useEffect(() => { load() }, [])
 
   const copy = () => navigator.clipboard?.writeText(url)
     .then(() => toast(t('Copied')))
     .catch(() => toast(url))
+
+  const toggleRoutineCreation = async (connection, allow) => {
+    setBusy(true)
+    try {
+      const result = await api('/api/mcp/connections/routines', {
+        method: 'POST', body: JSON.stringify({ id: connection.id, allow }),
+      })
+      setConns(items => items.map(item => item.id === connection.id ? { ...item, ...result } : item))
+    } catch (e) { toast(e.message) }
+    finally { setBusy(false) }
+  }
 
   const disconnect = c => confirmSheet({
     title: t('Disconnect {0}?', c.name),
@@ -1434,7 +1447,7 @@ function AssistantsSheet({ url, close }) {
   return <>
     <h3>{t('Connect Claude or ChatGPT')}</h3>
     <div className="muted small" style={{ lineHeight: 1.5, marginBottom: 14 }}>
-      {t('Ask an AI assistant about your training — progress, plateaus, what to do next. It reads your routines, workouts, body weight and estimated maxes, only after you approve it, and it can never change anything.')}
+      {t('Ask about your training and what to do next. You can also give a connected assistant permission to save and schedule new routines.')}
     </div>
 
     <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>{t('Connector URL')}</div>
@@ -1457,9 +1470,14 @@ function AssistantsSheet({ url, close }) {
     <Section title={t('Connected')}>
       {conns === null ? <Row title={'…'} />
         : conns.length === 0 ? <Row icon="link" iconTint="var(--grey)" title={t('No assistant connected yet')} />
-        : conns.map(c => <Row key={c.id} icon="sparkles" iconTint="var(--indigo)" title={c.name}
+        : conns.map(c => <Fragment key={c.id}>
+          <Row icon="sparkles" iconTint="var(--indigo)" title={c.name}
             subtitle={t('Connected {0}', new Date(c.since).toLocaleDateString())}
-            value={t('Disconnect')} onClick={() => disconnect(c)} />)}
+            value={t('Disconnect')} onClick={() => disconnect(c)} />
+          {typeof c.can_create_routines === 'boolean' && <Row icon="calendar" title={t('Allow routine creation for {0}', c.name)}>
+            <Switch checked={c.can_create_routines} disabled={busy} onChange={allow => toggleRoutineCreation(c, allow)} />
+          </Row>}
+        </Fragment>)}
     </Section>
     <Button variant="primary" onClick={close}>{t('Done')}</Button>
   </>

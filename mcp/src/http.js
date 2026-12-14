@@ -6,9 +6,8 @@
  * speaks MCP.
  *
  * Stateless on purpose: a fresh server and transport per request, no MCP session id, JSON
- * responses rather than an SSE stream. Every tool is a pure read of one snapshot, so there is
- * nothing a session would carry between calls — and no session table means nothing to expire,
- * nothing to leak between people and nothing that breaks when the process restarts mid-chat.
+ * responses rather than an SSE stream. Reads use the request snapshot. A routine write is
+ * delegated to the API, which checks permission and saves against the latest profile.
  *
  * Web-standard Request/Response in and out, so the api can stay framework-free and this file
  * has no idea it is behind Node's http module.
@@ -16,6 +15,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { createServer } from './register.js'
 import { withProfile } from './state.js'
+export { createMcpRoutine, mergeRoutineWrites } from './routine-writes.js'
 
 /**
  * Answer one MCP request for one profile.
@@ -25,7 +25,7 @@ import { withProfile } from './state.js'
  * @returns {Promise<Response>}
  */
 export async function handleMcpRequest(request, profile) {
-  const server = createServer()
+  const server = createServer({ saveRoutine: profile.saveRoutine })
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,   // stateless: see the header comment
     enableJsonResponse: true,
