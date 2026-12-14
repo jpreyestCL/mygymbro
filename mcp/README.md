@@ -5,8 +5,15 @@ application (Claude Desktop, Cursor, Cline, Continue, etc.) read your openGym pr
 routines, workouts, body-weight log, estimated 1RMs, and muscle balance — from your own
 self-hosted instance.
 
-It is read-only and runs as a stdio process spawned by the LLM client. There are two ways to
-point it at a profile:
+It is read-only, and it speaks two transports:
+
+- **Streamable HTTP, behind OAuth** — the api mounts it at `https://<your-domain>/api/mcp` for
+  **Claude** (custom connectors) and **ChatGPT** (connectors / developer mode). The person signs
+  in with their usual passkey / Apple / Google and approves the assistant on a consent screen;
+  Better Auth is the OAuth 2.1 authorization server. Nothing to install on the client side — see
+  [Connect Claude or ChatGPT](#connect-claude-or-chatgpt-remote-oauth) below.
+- **stdio** — a process spawned by a local LLM client (Claude Desktop, Cursor, …), pointed at a
+  profile one of two ways:
 
 - **local** — reads `state-<uid>.json` straight off the disk. For an LLM client running on the
   same box as the api. No authentication, because the filesystem is the boundary.
@@ -24,7 +31,61 @@ The numbers it answers with are computed by the **same pure functions the React 
 
 > Read-only today. Write tools are planned but not shipped — see **Roadmap** below.
 
-## Quick start
+## Connect Claude or ChatGPT (remote, OAuth)
+
+In the app: **Settings → Account → Claude & ChatGPT** shows the URL to paste and the steps for
+both assistants, and lists the ones already connected with a **Disconnect** button. The URL is
+`ORIGIN + /api/mcp` — `https://mygym.rlz.cl/api/mcp` on the live instance.
+
+What happens when someone pastes it:
+
+1. The assistant calls `/api/mcp`, gets `401` with
+   `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/api/mcp"`.
+2. It reads that document (RFC 9728), then the authorization server's metadata at
+   `/.well-known/oauth-authorization-server/api/auth` (RFC 8414).
+3. It registers itself at `/api/auth/oauth2/register` (dynamic client registration — public
+   client, no secret) and starts an authorization-code flow with PKCE S256.
+4. The browser lands on `/#/oauth/login` (sign in the usual way) and `/#/oauth/consent`, which
+   names the assistant and the host the code is sent to. **Allow** issues the code.
+5. The access token is a JWT audience-bound to `ORIGIN/api/mcp`, verified in-process by
+   `requireMcpAuth` (`@better-auth/mcp`) on every call; the refresh token keeps the connector
+   alive past the hour.
+
+Moving parts, all in this repo:
+
+| Piece | Where |
+|---|---|
+| OAuth 2.1 server (`jwt()` + `mcp()` plugins) | `api/auth.js` |
+| `/api/mcp`, `/.well-known/*` routing, connections list / revoke | `api/server.js` |
+| MCP over HTTP (stateless, JSON responses, per-request profile) | `mcp/src/http.js` |
+| Login / consent screens | `frontend/src/views/OAuth.jsx`, `frontend/src/lib/oauth-flow.js` |
+| Settings sheet | `frontend/src/sheets.jsx` (`assistantsSheet`), opened from Settings |
+
+Things worth knowing:
+
+- **HTTPS only.** OAuth clients refuse a plain-http resource, so MCP switches itself off (with a
+  warning at boot) when `ORIGIN` is not https — loopback excepted, for development.
+  `MCP_OAUTH=0` turns it off on purpose. Either way `/api/config` then reports `mcp: null` and
+  the app hides the Settings row.
+- **The `mcp/` package must be installed next to the api** (`cd mcp && npm ci --omit=dev`): the
+  api imports `mcp/src/http.js` lazily at boot. Without it `/api/mcp` answers `503` and
+  `/api/config` reports `mcp: null`, so the app does not offer the connector. The slim Docker
+  image builds from `./api` alone, so it has the OAuth server but not the tools.
+- **Schema.** The provider adds tables (`jwks`, `oauthClient`, `oauthConsent`, …). Run
+  `cd api && npm run migrate:auth` once, with the server's environment, after upgrading.
+- **nginx** must send `/.well-known/oauth-*` and `/.well-known/openid-configuration*` to the api
+  as well as `/api/` — see `nginx.conf`.
+- **Disconnect is immediate.** It deletes the consent and the client's refresh and opaque
+  access tokens; `/api/mcp` and `/api/auth/oauth2/userinfo` re-check the consent on every call,
+  so a JWT access token that is still valid stops working too.
+- **The login screen resumes only after a sign-in made on it.** The provider sends someone who
+  is already signed in there only when their session does not satisfy the request (`max_age`,
+  `prompt=login`); resuming with that session would loop.
+- **Clients that omit `resource`** (pre-RFC 8707) get it filled in on the authorize request —
+  query string for GET, form body for POST — because without it Better Auth issues an opaque
+  token that `/api/mcp` cannot verify.
+
+## Quick start (stdio)
 
 ### 1. Install
 
@@ -150,12 +211,12 @@ estimates, matching the Stats screen.
 ## Design constraints honoured
 
 - **One runtime dependency beyond the MCP SDK:** none. No database driver, no HTTP framework.
-- **No new container.** stdio transport is spawned by the LLM client; nothing to add to
-  `docker-compose.yml`.
-- **No new auth, and no new route.** Local mode makes the filesystem the boundary. Remote mode
-  reuses `/api/data` and Better Auth's existing bearer plugin, so there is no second copy of the
-  session logic to keep in step. No passkey material, VAPID keys, or session secrets ever cross
-  either boundary.
+- **No new container.** stdio transport is spawned by the LLM client; the HTTP transport runs
+  inside the existing api process. Nothing to add to `docker-compose.yml`.
+- **No hand-rolled auth.** Local mode makes the filesystem the boundary. Remote mode reuses
+  `/api/data` and Better Auth's existing bearer plugin. The HTTP transport's OAuth server is
+  Better Auth too, on the same identity, so there is no second copy of the session logic to
+  keep in step. No passkey material, VAPID keys, or session secrets ever cross any boundary.
 - **Read-only.** Nothing here writes; remote mode issues GETs only, and there is a test that
   says so.
 - **No telemetry.** Local mode makes no network calls at all; remote mode talks only to the
@@ -167,7 +228,7 @@ estimates, matching the Stats screen.
 cd mcp && npm test
 ```
 
-64 cases across three files:
+70 cases across four files:
 
 - `tools.test.js` (36) — JSON shape and the user-facing edge cases, seeded from
   `frontend/src/lib/demoSeed.js`: rest-day override, missing routine, zero-workout history, no
@@ -176,6 +237,8 @@ cd mcp && npm test
 - `units.test.js` (10) — mixed kg/lb histories, per-set `u` stamps, warm-up exclusion.
 - `remote.test.js` (18) — mode selection, bearer auth, TTL caching, concurrent-refresh
   deduplication, and the error messages for a bad URL, a rejected token and a non-JSON body.
+- `http.test.js` (6) — the HTTP transport: handshake, read-only annotations, and that two
+  requests for two people in flight at once never read each other's profile.
 
 The pure lib functions have their own tests in `frontend/src/lib/*.test.js`.
 
@@ -194,8 +257,8 @@ cd mcp && npm run check:node-loadable   # the import graph still loads under bar
   /api/data` already exists and already takes the same bearer token, so the remaining problem is
   the read-modify-write race against the web UI rather than a new auth path. Tools:
   `log_workout`, `add_bodyweight`, `edit_routine`, `assign_weekday`, `override_day`.
-- **Phase 3:** Streamable HTTP transport, opt-in 4th container in `docker-compose.yml`. Same
-  tool implementations, second transport — the MCP SDK supports both behind one tool registration.
+- **Done:** Streamable HTTP transport behind OAuth (Better Auth), mounted by the api at
+  `/api/mcp` — no extra container. Same tool registration as stdio (`src/register.js`).
 
 ## License
 

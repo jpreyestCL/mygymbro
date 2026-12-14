@@ -45,7 +45,10 @@ function RegisterSheet({ close }) {
   </>
 }
 
-export default function Login() {
+// `intro` replaces the tagline and `hideGuest` drops "Continue without account" — both for the
+// OAuth sign-in (views/OAuth.jsx), where the person came to connect an assistant to their
+// profile and a guest session would leave them nowhere.
+export default function Login({ intro, hideGuest = false } = {}) {
   const { setUser, pullState, setGuest, config, loadConfig } = useStore()
   // Guests are allowed unless the server positively says otherwise, so an instance whose config
   // has not arrived yet (offline, restarting) still shows the entrance — see lib/guest.js.
@@ -107,7 +110,7 @@ export default function Login() {
   return (
     <div className="narrow" style={wrap}>
       {head}
-      <div className="muted" style={{ marginBottom: 34 }}>{t('Your workouts. Your weights. Your profile.')}</div>
+      <div className="muted" style={{ marginBottom: 34 }}>{intro || t('Your workouts. Your weights. Your profile.')}</div>
       {socialButtons}
       {canPasskey ? <>
         {/* Once Apple/Google are on screen the passkey is one way in among several, so it drops
@@ -119,7 +122,7 @@ export default function Login() {
       </> : !providers.length && <div className="card small muted" style={{ textAlign: 'left' }}>{canGuest
         ? t("This browser doesn't support passkeys — you can still use openGym locally on this device.")
         : t("This browser doesn't support passkeys, and this instance requires an account. Try a browser or device with passkey support.")}</div>}
-      {canGuest && <Button variant="ghost" className="dim" onClick={() => setGuest(true)}>{t('Continue without account')}</Button>}
+      {canGuest && !hideGuest && <Button variant="ghost" className="dim" onClick={() => setGuest(true)}>{t('Continue without account')}</Button>}
       <div className="dim small" style={{ marginTop: 26, lineHeight: 1.5 }}>
         {canPasskey && <>{t('Passkeys use {0} — no passwords.', BIO)}<br /></>}
         {t('Each profile keeps its own plan, workouts & body weight.')}

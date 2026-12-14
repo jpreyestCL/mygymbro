@@ -12,7 +12,7 @@ import { starterRoutines } from './lib/starter.js'
 import Media, { Thumb } from './components/Media.jsx'
 import Stepper from './components/Stepper.jsx'
 import Icon from './components/Icon.jsx'
-import { Button, Slider, Switch, Segmented, SelectRow, Row, Check } from './components/ui.jsx'
+import { Button, Slider, Switch, Segmented, SelectRow, Row, Check, Section } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import BodyMap from './components/BodyMap.jsx'
 import { loadOfWorkouts, exerciseMuscleSnapshot } from './lib/muscles.js'
@@ -1302,4 +1302,92 @@ function doFinishWorkout() {
   useUI.getState().stopRest()
   beep(snd(), 880, 0.15); beep(snd(), 1100, 0.15, 0.18); beep(snd(), 1320, 0.3, 0.36)
   ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs} close={close} />, { kind: 'center', locked: true })
+}
+
+/* ---------- Claude & ChatGPT (MCP connector) ---------- */
+// How to connect an assistant, and which ones are connected. The steps are the assistants' own
+// screens, which they rename now and then — so they are written as "where to look" rather than
+// pixel-exact, and the part that never changes (the URL, and that sign-in happens here) leads.
+export function assistantsSheet(url) {
+  ui().openSheet(close => <AssistantsSheet url={url} close={close} />)
+}
+
+const CLAUDE_STEPS = [
+  'In Claude (claude.ai or the app), open Settings → Connectors.',
+  'Choose “Add custom connector”, name it My Gym Bro and paste the URL above.',
+  'Press Connect. This app opens: sign in and choose Allow.',
+  'In a chat, switch the connector on from the tools menu and ask away.',
+]
+const CHATGPT_STEPS = [
+  'In ChatGPT (chatgpt.com), open Settings → Apps & Connectors. If there is no “Create” button, turn on Developer mode under Advanced settings.',
+  'Choose Create, name it My Gym Bro, paste the URL above and pick OAuth for authentication.',
+  'This app opens when you connect: sign in and choose Allow.',
+  'In a chat, add it from the + menu and ask away.',
+]
+const EXAMPLES = [
+  'How has my bench press progressed over the last two months?',
+  'Which muscle groups have I been neglecting lately?',
+  'Look at my last four weeks and suggest what to change next week.',
+]
+
+function Steps({ title, steps }) {
+  return <div style={{ marginBottom: 16 }}>
+    <div style={{ fontWeight: 600, marginBottom: 6 }}>{title}</div>
+    <ol className="small" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.55, display: 'grid', gap: 4 }}>
+      {steps.map(s => <li key={s}>{t(s)}</li>)}
+    </ol>
+  </div>
+}
+
+function AssistantsSheet({ url, close }) {
+  const toast = useUI(s => s.toast)
+  const [conns, setConns] = useState(null)
+  const load = () => api('/api/mcp/connections').then(r => setConns(r.connections || [])).catch(() => setConns([]))
+  useEffect(() => { load() }, [])
+
+  const copy = () => navigator.clipboard?.writeText(url)
+    .then(() => toast(t('Copied')))
+    .catch(() => toast(url))
+
+  const disconnect = c => confirmSheet({
+    title: t('Disconnect {0}?', c.name),
+    message: t('It loses access right away. You can connect it again whenever you like.'),
+    confirmText: t('Disconnect'), danger: true,
+    onConfirm: () => api('/api/mcp/connections/revoke', { method: 'POST', body: JSON.stringify({ id: c.id }) })
+      .then(() => { toast(t('{0} disconnected', c.name)); load() })
+      .catch(e => toast(e.message)),
+  })
+
+  return <>
+    <h3>{t('Connect Claude or ChatGPT')}</h3>
+    <div className="muted small" style={{ lineHeight: 1.5, marginBottom: 14 }}>
+      {t('Ask an AI assistant about your training — progress, plateaus, what to do next. It reads your routines, workouts, body weight and estimated maxes, only after you approve it, and it can never change anything.')}
+    </div>
+
+    <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>{t('Connector URL')}</div>
+    <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 18 }}>
+      <code style={{ flex: 1, fontSize: 13, wordBreak: 'break-all', userSelect: 'all' }}>{url}</code>
+      <Button size="sm" icon="clipboard" onClick={copy} style={{ width: 'auto', flex: 'none' }}>{t('Copy')}</Button>
+    </div>
+
+    <Steps title="Claude" steps={CLAUDE_STEPS} />
+    <Steps title="ChatGPT" steps={CHATGPT_STEPS} />
+    <div className="dim small" style={{ lineHeight: 1.5, marginBottom: 16 }}>
+      {t('Custom connectors depend on your Claude or ChatGPT plan. There are no keys to copy: you sign in here, the same way you sign in to the app.')}
+    </div>
+
+    <div style={{ fontWeight: 600, marginBottom: 6 }}>{t('Try asking')}</div>
+    <div className="small muted" style={{ display: 'grid', gap: 6, marginBottom: 18 }}>
+      {EXAMPLES.map(e => <div key={e}>“{t(e)}”</div>)}
+    </div>
+
+    <Section title={t('Connected')}>
+      {conns === null ? <Row title={'…'} />
+        : conns.length === 0 ? <Row icon="link" iconTint="var(--grey)" title={t('No assistant connected yet')} />
+        : conns.map(c => <Row key={c.id} icon="sparkles" iconTint="var(--indigo)" title={c.name}
+            subtitle={t('Connected {0}', new Date(c.since).toLocaleDateString())}
+            value={t('Disconnect')} onClick={() => disconnect(c)} />)}
+    </Section>
+    <Button variant="primary" onClick={close}>{t('Done')}</Button>
+  </>
 }

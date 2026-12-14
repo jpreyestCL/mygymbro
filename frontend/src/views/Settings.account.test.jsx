@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   mobile: false,
   providers: [],
   config: { social: [] },
+  sheet: null,
 }))
 
 vi.mock('../store/useStore.js', () => {
@@ -39,7 +40,7 @@ vi.mock('../store/useStore.js', () => {
   }
 })
 vi.mock('../store/useUI.js', () => {
-  const ui = { toast: () => {}, openSheet: () => {} }
+  const ui = { toast: () => {}, openSheet: fn => { mocks.sheet = fn } }
   return { useUI: Object.assign(sel => (sel ? sel(ui) : ui), { getState: () => ui }) }
 })
 vi.mock('react-router-dom', () => ({ useNavigate: () => () => {} }))
@@ -64,6 +65,7 @@ vi.mock('../lib/social.js', () => ({
 vi.mock('../sheets.jsx', () => ({
   loadStarterPlan: () => {}, confirmSheet: () => {}, importFromApp: () => {},
   recoveryEmailSheet: () => {}, healthSheet: () => {},
+  assistantsSheet: url => { mocks.sheet = url },
 }))
 vi.mock('../components/Icon.jsx', () => ({ default: props => React.createElement('span', props) }))
 
@@ -82,6 +84,7 @@ beforeEach(() => {
   mocks.mobile = false
   mocks.providers = []
   mocks.config = { social: [] }
+  mocks.sheet = null
 })
 
 afterEach(() => {
@@ -147,5 +150,33 @@ describe('the Settings account section', () => {
     mocks.user = { id: 'u1', name: 'Ada', needsRecovery: false }
     mocks.guest = true
     expect(render()).not.toContain('Guest mode')
+  })
+
+  // The connector is only worth offering where it can work: config.mcp is the URL to paste, and
+  // the server leaves it null on an instance that cannot serve MCP (plain http, MCP_OAUTH=0).
+  it('offers Claude & ChatGPT to a signed-in user when the server serves MCP', () => {
+    mocks.user = { id: 'u1', name: 'Ada', needsRecovery: false }
+    mocks.config = { social: [], mcp: 'https://gym.example/api/mcp' }
+    expect(render()).toContain('Claude & ChatGPT')
+  })
+
+  it('does not offer it when the server has MCP off', () => {
+    mocks.user = { id: 'u1', name: 'Ada', needsRecovery: false }
+    expect(render()).not.toContain('Claude & ChatGPT')
+  })
+
+  it('does not offer it to a guest, who has no profile to connect', () => {
+    mocks.guest = true
+    mocks.config = { social: [], mcp: 'https://gym.example/api/mcp' }
+    expect(render()).not.toContain('Claude & ChatGPT')
+  })
+
+  it('opens the connect sheet with the URL the server gave', () => {
+    mocks.user = { id: 'u1', name: 'Ada', needsRecovery: false }
+    mocks.config = { social: [], mcp: 'https://gym.example/api/mcp' }
+    render()
+    const row = [...container.querySelectorAll('.lrow')].find(r => r.textContent.includes('Claude & ChatGPT'))
+    act(() => row.click())
+    expect(mocks.sheet).toBe('https://gym.example/api/mcp')
   })
 })

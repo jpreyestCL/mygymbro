@@ -204,7 +204,23 @@ Two things in the active workout are subtler than they look:
 ### The MCP server (`mcp/`)
 
 A read-only Model Context Protocol bridge — eight tools that let an LLM client read this
-profile's routines, workouts, weigh-ins, 1RMs and muscle balance. Two sources, picked by env:
+profile's routines, workouts, weigh-ins, 1RMs and muscle balance. Two transports share one tool
+registration (`mcp/src/register.js`):
+
+- **HTTP for Claude / ChatGPT connectors** — the api mounts `mcp/src/http.js` at `/api/mcp`,
+  behind OAuth 2.1 where **Better Auth is the authorization server** (`jwt()` + `mcp()` from
+  `@better-auth/mcp`, in `api/auth.js`): discovery at `/.well-known/oauth-*` (routed into the
+  Better Auth handler — its plugins answer them before the basePath check), dynamic client
+  registration, PKCE, JWT access tokens audience-bound to `ORIGIN/api/mcp`, verified in-process
+  by `requireMcpAuth`. Login/consent are hash routes `#/oauth/login` / `#/oauth/consent`
+  (`views/OAuth.jsx`) — not paths, because the relative Vite base would break asset URLs under
+  `/oauth/`. Stateless (fresh server per request, JSON responses); the profile is scoped per
+  request with AsyncLocalStorage (`withProfile` in `state.js`), so one process serves everyone.
+  Disconnect (`POST /api/mcp/connections/revoke`) deletes consent + refresh tokens, and `/api/mcp`
+  re-checks the consent on every call. Off on a non-https `ORIGIN` or with `MCP_OAUTH=0`;
+  `/api/config.mcp` is the URL the Settings sheet shows, or null. New tables come from
+  `cd api && npm run migrate:auth`.
+- **stdio for a local client**, with two sources picked by env:
 
 | Mode | Env | Reads |
 |---|---|---|
@@ -304,6 +320,7 @@ PM2 (`pm2-dev.service`, enabled at boot).
 | User data | `/home/dev/apps/opengym-data` (mode 700, **outside the checkout**) |
 | vhost | `/etc/nginx/sites-available/mygym.rlz.cl` |
 | Redeploy | `/home/dev/apps/opengym-deploy.sh` |
+| MCP connector | `https://mygym.rlz.cl/api/mcp` — needs `cd mcp && npm ci --omit=dev`, `cd api && npm run migrate:auth`, and the vhost's `/.well-known/oauth-*` block |
 
 Things that will bite if forgotten:
 
@@ -317,6 +334,10 @@ Things that will bite if forgotten:
 - **nginx reads the app out of `/home/dev`, which is mode 750.** `www-data` gets traverse via an
   ACL (`setfacl -m u:www-data:x /home/dev`), not by loosening the home directory. A restored
   home or a rebuilt box needs that ACL again.
+- **The vhost must proxy `/.well-known/oauth-authorization-server…`,
+  `/.well-known/oauth-protected-resource…` and `/.well-known/openid-configuration…` to
+  `127.0.0.1:3030`** (copy the block from `nginx.conf`). Without it the SPA fallback answers
+  those with `index.html`, and Claude/ChatGPT fail discovery with no useful error.
 - `client_max_body_size 6m` in the vhost matches `MAX_BODY` in `api/server.js`; nginx's 1 MB
   default would 413 a large history import.
 - The domain sits behind Cloudflare; Let's Encrypt runs at the origin (Full/Strict).

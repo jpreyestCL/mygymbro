@@ -7,12 +7,14 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "migrate:auth": "node migrate-auth.js"
   },
   "dependencies": {
-    "@better-auth/passkey": "^1.7.1",
+    "@better-auth/mcp": "^1.7.30",
+    "@better-auth/passkey": "^1.7.30",
     "@simplewebauthn/server": "^13.1.1",
-    "better-auth": "^1.7.1",
+    "better-auth": "^1.7.30",
     "pg": "^8.23.0",
     "web-push": "^3.6.7"
   },

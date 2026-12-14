@@ -15,10 +15,18 @@
  * but the uid can no longer be looked up in db.json. Local mode therefore resolves it from
  * the state files themselves, and says so when it cannot.
  *
- * Read-only in both modes: nothing here writes, and remote mode only ever issues GETs.
+ * A third source is the HTTP transport (http.js), which the api mounts at /api/mcp for
+ * Claude and ChatGPT. There one process serves every signed-in profile, so the profile cannot
+ * be a module-level singleton: each request runs inside withProfile(), and getState()/getUser()
+ * answer from that request's scope before falling back to the two modes above. Doing it here,
+ * rather than threading a profile argument through, keeps the eight handlers untouched and the
+ * stdio server byte-for-byte the same.
+ *
+ * Read-only in every mode: nothing here writes, and remote mode only ever issues GETs.
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 
 const DATA_DIR = process.env.OPENGYM_DATA || path.join(process.cwd(), 'data')
 const URL_BASE = (process.env.OPENGYM_URL || '').trim().replace(/\/+$/, '')
@@ -169,6 +177,22 @@ async function initRemote() {
   await refreshRemote(true)
 }
 
+/* ---------- per-request scope (HTTP transport) ---------- */
+
+const scope = new AsyncLocalStorage()
+
+/**
+ * Run `fn` with `profile` as the profile every tool reads. Everything `fn` awaits sees it,
+ * and nothing outside does — two requests for two people in flight at once never mix.
+ *
+ * @param {{ user: { id: string, name?: string, created?: string|null }, state: object|null }} profile
+ */
+export function withProfile(profile, fn) {
+  const state = profile.state ? withDefaults(profile.state) : null
+  const user = { id: profile.user.id, name: profile.user.name || 'Profile', created: profile.user.created || null }
+  return scope.run({ state, user }, fn)
+}
+
 /* ---------- public surface ---------- */
 
 // Idempotent. Resolves the profile and primes the cache. Async because remote mode has to ask
@@ -183,13 +207,15 @@ export async function init() {
 // getState(), so only remote mode has anything to do here — this is what keeps getState()
 // synchronous, and therefore keeps all eight handlers synchronous.
 export async function refresh() {
-  if (!REMOTE) return
+  if (scope.getStore() || !REMOTE) return
   await init()
   await refreshRemote(false)
 }
 
 // Returns the state object, or null for a profile that has never synced.
 export function getState() {
+  const scoped = scope.getStore()
+  if (scoped) return scoped.state
   if (REMOTE) return _state === undefined ? null : _state
   if (_uid === null) initLocal()
   return readLocal()
@@ -197,6 +223,8 @@ export function getState() {
 
 // Returns the user record (id + name). No passkey material, no VAPID keys, no push subs.
 export function getUser() {
+  const scoped = scope.getStore()
+  if (scoped) return scoped.user
   if (REMOTE) return _user || { id: _uid, name: 'Profile', created: null }
   if (_uid === null) initLocal()
   const u = (_db?.users || []).find(x => x.id === _uid)

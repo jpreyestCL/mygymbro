@@ -40,6 +40,11 @@ const LABELS = {
   'auth.recovery.use.fail': 'Recovery link rejected',
   'auth.email.verify.ok': 'Confirmed a recovery address',
   'auth.email.verify.fail': 'Address confirmation failed',
+  // An assistant (Claude, ChatGPT, …) asking to read the profile through the MCP connector. The
+  // consent call answers both Allow and Deny with success, so .ok means "answered", not "allowed".
+  'auth.oauth.consent.ok': 'Answered an AI assistant\u2019s access request',
+  'auth.oauth.consent.fail': 'AI assistant access request failed',
+  'auth.oauth.revoke': 'Disconnected an AI assistant',
   'admin.user.disable': 'Disabled an account',
   'admin.user.enable': 'Re-enabled an account',
   'admin.invite.create': 'Created an invite code',

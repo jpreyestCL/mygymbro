@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import webpush from 'web-push';
 
-import { auth, isAdmin as isAdminUser, TRUSTED_ORIGINS, listUsers, findUser, setBanned, countUsers, setRecoveryEmail, socialEnabled, googleIosClientId } from './auth.js';
+import { auth, isAdmin as isAdminUser, TRUSTED_ORIGINS, listUsers, findUser, setBanned, countUsers, setRecoveryEmail, socialEnabled, googleIosClientId, MCP_OAUTH, MCP_RESOURCE, pool } from './auth.js';
+import { requireMcpAuth } from '@better-auth/mcp';
 import { mailEnabled } from './email.js';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
 import * as coachConfig from './coach/config.js';
@@ -358,6 +359,7 @@ const AUTH_EVENTS = [
   [/^magic-link\/verify/, 'auth.recovery.use'],
   [/^sign-in\/magic-link/, 'auth.recovery.send'],
   [/^verify-email/, 'auth.email.verify'],
+  [/^oauth2\/consent/, 'auth.oauth.consent'],
 ];
 const authEventFor = rest => (AUTH_EVENTS.find(([re]) => re.test(rest)) || [])[1] || null;
 
@@ -368,6 +370,10 @@ const authEventFor = rest => (AUTH_EVENTS.find(([re]) => re.test(rest)) || [])[1
 function auditAuthCall(req, res, rest) {
   const ev = authEventFor(rest);
   if (!AUDIT_ON || !ev) return;
+  // The consent answer is the one event whose response carries no user — it is only
+  // { redirect, url } — while the session it ran under is right there on the request. Read it
+  // now, before the handler runs, so the log can say whose profile was opened to an assistant.
+  const sessionUser = ev === 'auth.oauth.consent' ? readSession(req).catch(() => null) : null;
   const write = res.write.bind(res), end = res.end.bind(res);
   let body = '', over = false;
   const grab = chunk => {
@@ -392,7 +398,11 @@ function auditAuthCall(req, res, rest) {
       // Uniform `.ok`/`.fail` suffix on every auth event. Upstream suffixes login and register
       // but writes logout flat; one rule is easier to filter on and to label, and this fork's
       // log starts empty, so there is no history to stay compatible with.
-      audit(req, ev + (ok ? '.ok' : '.fail'), f);
+      const name = ev + (ok ? '.ok' : '.fail');
+      if (!f.user && sessionUser) {
+        sessionUser.then(su => { if (su) f.user = su; audit(req, name, f); })
+          .catch(e => console.error('audit auth failed', e.message));
+      } else audit(req, name, f);
     } catch (e) { console.error('audit auth failed', e.message); }
     return end(chunk, ...a);
   };
@@ -408,7 +418,11 @@ const routes = {
     const coach = coachConfig.publicConfig();
     const gIos = googleIosClientId();
     json(res, 200, { invite_only: INVITE_ONLY, recovery: mailEnabled(), allow_guest: ALLOW_GUEST, social: socialEnabled(),
-      ...(gIos ? { googleIosClientId: gIos } : {}), ...(coach ? { coach } : {}) });
+      ...(gIos ? { googleIosClientId: gIos } : {}), ...(coach ? { coach } : {}),
+      // The URL a person pastes into Claude or ChatGPT. Null when MCP is off (a non-https
+      // origin, or MCP_OAUTH=0) or the mcp/ package is not installed next to the api (the slim
+      // Docker image), so the app never offers a connection that would end in a 503.
+      mcp: MCP_OAUTH && await loadMcp() ? MCP_RESOURCE : null });
   },
 
   'GET /api/me': async (req, res) => {
@@ -434,6 +448,50 @@ const routes = {
     delete body.state.active;              // in-progress workouts stay device-local
     atomicWrite(stateFile(user.id), JSON.stringify(body.state));
     json(res, 200, { ok: true, ts: body.state._ts || null });
+  },
+
+  // Assistants (Claude, ChatGPT, …) this profile has let in through the MCP connector. One row
+  // per client, newest first — the client's own name is what the consent screen showed.
+  'GET /api/mcp/connections': async (req, res) => {
+    const user = await readSession(req);
+    if (!user) return json(res, 401, { error: 'not signed in' });
+    if (!MCP_OAUTH) return json(res, 200, { connections: [] });
+    const { rows } = await pool.query(
+      `select c."clientId" as id, coalesce(nullif(oc.name, ''), 'Unnamed app') as name, oc.uri,
+              c."createdAt" as since
+         from "oauthConsent" c join "oauthClient" oc on oc."clientId" = c."clientId"
+        where c."userId" = $1
+        order by c."createdAt" desc`, [user.id]);
+    json(res, 200, { connections: rows });
+  },
+
+  // Disconnect one assistant. Better Auth's own delete-consent removes the consent row and
+  // nothing else, which would leave the assistant's refresh token working for a month — a
+  // "disconnect" that does not disconnect. So both go, in one transaction, and the MCP route
+  // re-checks the consent on every call, which retires the access token it already holds too.
+  'POST /api/mcp/connections/revoke': async (req, res) => {
+    const user = await readSession(req);
+    if (!user) return json(res, 401, { error: 'not signed in' });
+    const body = await readBody(req);
+    const clientId = String(body.id || '');
+    if (!clientId) return json(res, 400, { error: 'id required' });
+    // MCP off: the provider's tables may not even exist, and there is nothing to revoke.
+    if (!MCP_OAUTH) return json(res, 200, { ok: true, removed: 0 });
+    const db = await pool.connect();
+    try {
+      await db.query('begin');
+      const del = await db.query('delete from "oauthConsent" where "userId" = $1 and "clientId" = $2', [user.id, clientId]);
+      await db.query('delete from "oauthRefreshToken" where "userId" = $1 and "clientId" = $2', [user.id, clientId]);
+      // Opaque access tokens live in this table and die with their row. JWT ones cannot be
+      // recalled, which is why /api/mcp and /oauth2/userinfo re-check the consent instead.
+      await db.query('delete from "oauthAccessToken" where "userId" = $1 and "clientId" = $2', [user.id, clientId]);
+      await db.query('commit');
+      if (del.rowCount) audit(req, 'auth.oauth.revoke', { user });
+      json(res, 200, { ok: true, removed: del.rowCount });
+    } catch (e) {
+      await db.query('rollback').catch(() => {});
+      throw e;
+    } finally { db.release(); }
   },
 
   'GET /api/push/public-key': async (req, res) => json(res, 200, { key: vapid.publicKey }),
@@ -746,10 +804,176 @@ function cors(req, res) {
   return true;
 }
 
+/* ---------- MCP over HTTP (Claude / ChatGPT connectors) ---------- */
+//
+// The protocol half lives in mcp/src/http.js — the same eight read-only tools the stdio server
+// has always offered — and is imported lazily, so an api deployed without the mcp/ folder or its
+// node_modules (the slim Docker image builds from ./api alone) still boots, and only this one
+// route answers 503. The OAuth half is Better Auth's (see auth.js).
+let mcpModule;
+async function loadMcp() {
+  if (mcpModule !== undefined) return mcpModule;
+  try { mcpModule = await import('../mcp/src/http.js'); }
+  catch (e) {
+    console.warn('[mcp] /api/mcp unavailable — install the mcp/ package (cd mcp && npm ci --omit=dev):', e.message);
+    mcpModule = null;
+  }
+  return mcpModule;
+}
+
+// Node request -> Fetch Request, at the PUBLIC url. The URL matters beyond routing: a DPoP proof
+// is checked against it, and behind nginx req.url alone would read as http://127.0.0.1.
+function toWebRequest(req, body) {
+  const headers = fromNodeHeaders(req.headers);
+  // Hop-by-hop and framing headers describe the Node connection, not this re-built request —
+  // a stale content-length or transfer-encoding next to a buffered body is rejected outright.
+  for (const h of ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'upgrade', 'expect']) headers.delete(h);
+  return new Request(ORIGIN.replace(/\/+$/, '') + req.url, {
+    method: req.method,
+    headers,
+    body: body && body.length && req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
+  });
+}
+function readRaw(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', d => {
+      size += d.length;
+      if (size > MAX_BODY) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); return; }
+      chunks.push(d);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+async function sendWebResponse(res, response) {
+  const headers = {};
+  response.headers.forEach((v, k) => { if (k !== 'set-cookie') headers[k] = v; });
+  // Folded into one value by a plain object, several cookies would arrive as one broken cookie.
+  const cookies = response.headers.getSetCookie?.() || [];
+  if (cookies.length) headers['set-cookie'] = cookies;
+  res.writeHead(response.status, headers);
+  res.end(Buffer.from(await response.arrayBuffer()));
+}
+
+// Verifies the bearer token (signature, issuer, audience = MCP_RESOURCE, expiry) and answers a
+// missing or bad one with the 401 + WWW-Authenticate: resource_metadata=… that tells Claude and
+// ChatGPT where to start the OAuth dance. Only a verified caller reaches the inner function.
+const mcpRoute = MCP_OAUTH ? requireMcpAuth(auth, async (request, claims) => {
+  const uid = String(claims.sub || '');
+  const clientId = String(claims.azp || claims.client_id || '');
+  const user = uid ? await findUser(uid) : null;
+  // A banned account is locked out of its connectors exactly as it is out of the app.
+  if (!user || user.banned) return mcpError(403, 'account unavailable');
+  // The consent row is the live switch: "Disconnect" in the app deletes it, and this check is
+  // what makes that take effect now rather than when the access token expires within the hour.
+  if (!await hasConsent(uid, clientId)) return mcpError(401, 'this connection was removed in the app — reconnect to use it again',
+    { 'WWW-Authenticate': 'Bearer error="invalid_token", error_description="connection revoked"' });
+  const mod = await loadMcp();
+  if (!mod) return mcpError(503, 'MCP is not installed on this server');
+  return mod.handleMcpRequest(request, {
+    user: { id: user.id, name: user.name, created: user.createdAt ? new Date(user.createdAt).toISOString() : null },
+    state: readState(uid),
+  });
+}, { resource: MCP_RESOURCE }) : null;
+
+function mcpError(status, message, headers = {}) {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }), {
+    status, headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+// Resolve the module once at boot, so /api/config knows from the first request whether to offer
+// the connector — and so a missing install is logged at startup, not on someone's first try.
+if (MCP_OAUTH) loadMcp();
+
+async function hasConsent(uid, clientId) {
+  if (!uid || !clientId) return false;
+  const r = await pool.query('select 1 from "oauthConsent" where "userId" = $1 and "clientId" = $2 limit 1', [uid, clientId]);
+  return r.rowCount > 0;
+}
+
+// The claims of a JWT bearer token, NOT verified. Used only to refuse: a forged token gains
+// nothing here, because anything not refused still goes on to Better Auth's own verification.
+function unverifiedJwtClaims(req) {
+  const m = /^Bearer\s+([^\s.]+)\.([^\s.]+)\.([^\s.]+)$/i.exec(req.headers.authorization || '');
+  if (!m) return null;
+  try { return JSON.parse(Buffer.from(m[2], 'base64url').toString('utf8')); } catch { return null; }
+}
+
+// The discovery documents MCP clients fetch before anything else. RFC 8414 and RFC 9728 put them
+// at the ROOT of the host, with the issuer's or resource's path appended
+// (/.well-known/oauth-authorization-server/api/auth, /.well-known/oauth-protected-resource/api/mcp),
+// which is outside /api/auth. Better Auth's plugins answer them in their onRequest hook, before
+// its own basePath check, so routing these paths into the same handler is all it takes. nginx
+// has to send them here too — see nginx.conf.
+const WELL_KNOWN_OAUTH = /^\/\.well-known\/(oauth-authorization-server|oauth-protected-resource|openid-configuration)(\/|$)/;
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   cors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+  if (MCP_OAUTH && WELL_KNOWN_OAUTH.test(url.pathname)) {
+    // Clients written to the 2025-03 MCP spec look for the authorization server's metadata at
+    // the bare root path, without the issuer's /api/auth appended. Same document, so point them
+    // at the spelling Better Auth answers rather than letting them 404 into a dead end.
+    if (url.pathname === '/.well-known/oauth-authorization-server') req.url = '/.well-known/oauth-authorization-server/api/auth';
+    else if (url.pathname === '/.well-known/openid-configuration') req.url = '/api/auth/.well-known/openid-configuration';
+    try { return await authHandler(req, res); }
+    catch (e) {
+      console.error('well-known', url.pathname, e);
+      if (!res.headersSent) json(res, 500, { error: 'auth error' });
+      return;
+    }
+  }
+
+  if (url.pathname === '/api/mcp') {
+    if (!mcpRoute) return json(res, 404, { error: 'MCP is not enabled on this server' });
+    try {
+      const raw = await readRaw(req);
+      return await sendWebResponse(res, await mcpRoute(toWebRequest(req, raw)));
+    } catch (e) {
+      console.error('mcp', e);
+      if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : 'mcp error' });
+      return;
+    }
+  }
+
+  // An MCP client that predates RFC 8707 sends no `resource` on the authorization request, and
+  // without one Better Auth issues an opaque token with no audience — one /api/mcp cannot verify,
+  // so the client would loop through sign-in forever. This server protects exactly one resource,
+  // so naming it on the client's behalf is not a guess. The token request needs no such help:
+  // it falls back to the resource stored with the code.
+  if (MCP_OAUTH && url.pathname === '/api/auth/oauth2/authorize' && !url.searchParams.has('resource')) {
+    const form = req.method === 'POST' && /application\/x-www-form-urlencoded/i.test(req.headers['content-type'] || '');
+    if (!form) {
+      url.searchParams.set('resource', MCP_RESOURCE);
+      req.url = url.pathname + url.search;
+    } else {
+      // A POSTed authorization request carries its parameters in the body, and Better Auth reads
+      // them only from there — so the body is where `resource` has to go.
+      try {
+        const params = new URLSearchParams((await readRaw(req)).toString('utf8'));
+        if (!params.has('resource')) params.set('resource', MCP_RESOURCE);
+        return await sendWebResponse(res, await auth.handler(toWebRequest(req, Buffer.from(params.toString()))));
+      } catch (e) {
+        console.error('authorize', e);
+        if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : 'auth error' });
+        return;
+      }
+    }
+  }
+
+  // "Disconnect" must mean it for the OpenID side too: an assistant still holding an access token
+  // could otherwise keep reading the person's name and email from userinfo until it expires.
+  if (MCP_OAUTH && url.pathname === '/api/auth/oauth2/userinfo') {
+    const claims = unverifiedJwtClaims(req);
+    if (claims?.sub && claims?.azp && !await hasConsent(String(claims.sub), String(claims.azp))) {
+      return json(res, 401, { error: 'invalid_token', error_description: 'connection revoked' },
+        { 'WWW-Authenticate': 'Bearer error="invalid_token", error_description="connection revoked"' });
+    }
+  }
 
   if (url.pathname.startsWith('/api/auth/')) {
     relayChallengeIn(req);

@@ -31,7 +31,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev --omit=optional && npm cache clean --force
 
 # Better Auth identity lives in these modules — copying only server.js was a bug.
-COPY server.js auth.js email.js migrate-identity.js ./
+COPY server.js auth.js email.js migrate-identity.js migrate-auth.js ./
 COPY coach ./coach
 ENV NODE_ENV=production
 ENV PORT=3000
