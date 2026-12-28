@@ -151,6 +151,17 @@ Consequences worth knowing before touching this:
 Covered by `units.test.js` and `mixed-units.test.js` — the latter checks a history logged
 partly in each unit, which is where the failure mode is silent.
 
+### The catalogue: bundled, plus what the server adds
+
+`exercises.js` = the generated dataset + `FORK_ADDITIONS` (`f####` ids, media drawn by
+`scripts/fork-media/` and committed in `media/`). It ships inside the bundle, so installed apps
+would only learn of a new machine through a new version. Instead `GET /api/exercises` serves the
+fork additions whole, and `lib/catalogue.js` merges them at launch and on returning to the
+foreground, cached in localStorage for gyms without signal. To add an exercise: the entry in
+`FORK_ADDITIONS`, its gif/jpg, **`node scripts/build-coach-library.mjs`**, deploy the server. No
+app release. `api/test/library.test.js` fails if the regeneration was forgotten. Never remove or
+reuse an `f####` id: logged workouts point at it. A new body part does need an app release.
+
 ### Training logic lives in pure functions
 
 `frontend/src/lib/` holds everything that decides what you lift next or reads a session back,

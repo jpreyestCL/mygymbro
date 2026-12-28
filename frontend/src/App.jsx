@@ -148,6 +148,7 @@ export default function App() {
     if (MOBILE) syncHealthWorkouts(getS)
     const onVisible = async () => {
       if (document.visibilityState !== 'visible') return
+      useStore.getState().syncCatalogue()
       const before = MOBILE ? logKey() : null
       await useStore.getState().resumeSync()
       if (MOBILE) syncHealthWorkouts(getS, { force: logKey() !== before })

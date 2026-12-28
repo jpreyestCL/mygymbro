@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, clearAuthToken } from '../lib/api.js'
 import { localTZ } from '../lib/format.js'
 import { registerCustom } from '../lib/exercises.js'
+import { restoreCatalogue, refreshCatalogue } from '../lib/catalogue.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { guestAllowed } from '../lib/guest.js'
 import { MOBILE, nativeLoad, nativeSave, syncReminder } from '../lib/mobile.js'
@@ -99,7 +100,7 @@ export const useStore = create((set, get) => {
   }
 
   return {
-    S: (() => { const s = loadState(); registerCustom(s.customEx); return s })(),
+    S: (() => { const s = loadState(); restoreCatalogue(); registerCustom(s.customEx); return s })(),
     user: (() => { try { return JSON.parse(localStorage.getItem('gym_user')) || null } catch { return null } })(),
     ready: false,
 
@@ -167,6 +168,13 @@ export const useStore = create((set, get) => {
           persist(next, false, false)
         } else if (hasData(S)) { await get().pushState() }
       } catch (e) { /* offline — keep local */ }
+    },
+
+    // Exercises added on the server since this build shipped. A new S identity is what makes the
+    // lists on screen read the catalogue again; nothing in S changed, so nothing is saved.
+    async syncCatalogue() {
+      if (DEMO || (MOBILE && !API_BASE)) return   // no server to ask
+      if (await refreshCatalogue()) set({ S: { ...get().S } })
     },
 
     // Coming back to the foreground on the phone: anything typed just before leaving goes up
@@ -247,6 +255,7 @@ export const useStore = create((set, get) => {
       // refuse — the only way the switch reaches someone already inside is here, on their next
       // boot. Ending the session needs a positive `allow_guest: false`; see lib/guest.js for why
       // an unreachable server must not be allowed to lock anyone out.
+      get().syncCatalogue()   // not awaited: a slow answer must not hold up opening the app
       const cfg = await get().loadConfig()
       if (!guestAllowed(cfg)) get().setGuest(false)
       try {

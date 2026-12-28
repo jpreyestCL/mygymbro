@@ -4,7 +4,9 @@ import { EXDB as DATASET } from './exercises-data.js'
 // lazy loading.
 import { t } from './i18n-core.js'
 
-// Machines the upstream dataset has no entry for but real gyms do. They live here, not in
+// Machines the upstream dataset has no entry for but real gyms do. After adding one, run
+// scripts/build-coach-library.mjs: that is what the server hands to apps already installed.
+// They live here, not in
 // the generated exercises-data.js, so a dataset refresh cannot erase them — the same
 // reasoning as SECONDARY_ADDITIONS below. Ids carry an `f` prefix: the dataset's ids are
 // numeric and custom exercises use `c…`, so neither can ever collide with these. Their
@@ -91,6 +93,31 @@ export function registerCustom(list) {
   customIds.forEach(id => delete EXIDX[id])
   customIds = (list || []).map(e => e.id)
   ;(list || []).forEach(e => { EXIDX[e.id] = e })
+}
+// Exercises the server added after this build shipped (GET /api/exercises, see lib/catalogue.js).
+// The installed app carries its catalogue inside, so without this each new machine would need a
+// new version of the app. EXDB is extended in place because every reader holds that same array;
+// an entry already here is updated, which is how a correction reaches an old build too.
+// Returns whether anything changed.
+const isText = s => typeof s === 'string' && s.trim() !== ''
+const isTextList = l => Array.isArray(l) && l.every(isText)
+export function registerCatalogue(list) {
+  let changed = false
+  for (const e of Array.isArray(list) ? list : []) {
+    // Checked rather than trusted: a missing field would take down every list that filters on
+    // it, on phones that cannot be updated to fix it. `bp` has to be a known one because the
+    // chips, the muscle map and the recovery model are all built around that set.
+    if (!e || !/^f\d{4}$/.test(e.id) || ![e.n, e.tg, e.eq].every(isText) || !BODYPARTS.includes(e.bp)
+      || !isTextList(e.sm) || !isTextList(e.st)) continue
+    const next = { id: e.id, n: e.n, bp: e.bp, eq: e.eq, tg: e.tg, mg: isText(e.mg) ? e.mg : '', sm: e.sm,
+      ...(isText(e.desc) ? { desc: e.desc } : {}), img: e.id + '.jpg', gif: e.id + '.gif', own: true, st: e.st }
+    const have = EXIDX[e.id]
+    if (have && Object.keys(next).every(k => JSON.stringify(have[k]) === JSON.stringify(next[k]))) continue
+    if (have) Object.assign(have, next)
+    else { EXDB.push(next); EXIDX[next.id] = next }
+    changed = true
+  }
+  return changed
 }
 // Full searchable catalogue — customs first so your own exercises are easy to find.
 export const allExercises = st => [...(st.customEx || []), ...EXDB]

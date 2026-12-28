@@ -17,7 +17,10 @@ import { createRequire } from 'node:module';
 
 const DATA = process.env.DATA_DIR || '/data';
 const require_ = createRequire(import.meta.url);
-const LIBRARY = require_('./library.json').exercises;
+const { exercises: LIBRARY, additions } = require_('./library.json');
+
+/** The fork's own exercises, complete, for apps whose bundled catalogue predates them. */
+export const CATALOGUE_ADDITIONS = additions;
 const LIB_BY_ID = new Map(LIBRARY.map(e => [e.id, e]));
 
 export const CONTRACT = 1;
