@@ -248,7 +248,10 @@ test('the admin test-run completes a round trip without a user to spend', async 
   assert.equal(r.version, 'fixture');
 });
 
-test('enqueue binds the instance credential to the first profile that spends it', async () => {
+test('enqueue binds the instance credential to the first profile that spends it', async (t) => {
+  // Keep credential binding real but never call the installed SDK or an external service.
+  const { adapterFor } = await import('../coach/adapters/index.js');
+  t.mock.method(adapterFor('claude'), 'invoke', adapterFor('fixture').invoke);
   const uid = 'u-bind';
   writeState(DIR, uid, sampleState());
   cfg.save({
