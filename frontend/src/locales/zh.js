@@ -820,4 +820,7 @@ export default {
   "WHOOP connected": "WHOOP 已连接",
   "Could not connect WHOOP": "无法连接 WHOOP",
   "Recovery, sleep and strain for your AI assistant": "为你的 AI 助手提供恢复、睡眠和负荷数据",
+  "Ask about your training and what to do next. You can also give a connected assistant permission to save and schedule new routines.": "询问你的训练情况以及接下来该做什么。你也可以允许已连接的助手保存并安排新的训练计划。",
+  "Allow routine creation for {0}": "允许 {0} 创建训练计划",
+  "Use my recent workouts and WHOOP recovery to create a 45-minute routine for today.": "根据我最近的训练和 WHOOP 恢复数据，为今天创建一个 45 分钟的训练计划。",
 }

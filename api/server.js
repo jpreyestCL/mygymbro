@@ -4,12 +4,14 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import webpush from 'web-push';
 
-import { auth, isAdmin as isAdminUser, TRUSTED_ORIGINS, listUsers, findUser, setBanned, countUsers, setRecoveryEmail, socialEnabled, googleIosClientId, MCP_OAUTH, MCP_RESOURCE, pool } from './auth.js';
+import { auth, isAdmin as isAdminUser, TRUSTED_ORIGINS, listUsers, findUser, setBanned, countUsers, setRecoveryEmail, socialEnabled, googleIosClientId, MCP_OAUTH, MCP_RESOURCE, pool, setSignup, CALLER_IP_HEADER } from './auth.js';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { mailEnabled } from './email.js';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
+import { parseTarget, pushEndpointOk, callerIp } from './guards.js';
 import * as coachConfig from './coach/config.js';
 import * as coachJobs from './coach/jobs.js';
 import { coachRoutes } from './coach/routes.js';
@@ -29,6 +31,10 @@ const INVITE_ONLY = /^(1|true|yes|on)$/i.test(process.env.INVITE_ONLY || '');
 // install does not silently lock its guests out on the next deploy.
 const ALLOW_GUEST = !/^(0|false|no|off)$/i.test(process.env.ALLOW_GUEST || '');
 const MAX_BODY = 5 * 1024 * 1024;
+// A header the proxy in front always overwrites with the caller's address, such as
+// cf-connecting-ip. Unset, the address comes from X-Forwarded-For (see callerIp).
+const CLIENT_IP_HEADER = (process.env.CLIENT_IP_HEADER || '').trim();
+const MAX_SUBS = 20;   // push subscriptions per profile
 // Secure cookies require HTTPS; over plain http://localhost the flag would drop the cookie
 const SECURE = /^https:/i.test(ORIGIN) ? ' Secure;' : '';
 
@@ -46,7 +52,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const secretFile = path.join(DATA, 'secret');
 if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
 const lock = f => { try { fs.chmodSync(path.join(DATA, f), 0o600); } catch { /* not present yet, or host says no */ } };
-['secret', 'db.json', 'coach.json'].forEach(lock);
+['secret', 'db.json', 'coach.json', 'audit.log'].forEach(lock);
 
 /* ---------- secret + db ---------- */
 const dbFile = path.join(DATA, 'db.json');
@@ -57,11 +63,39 @@ try { db = JSON.parse(fs.readFileSync(dbFile, 'utf8')); } catch {}
 db.subs = db.subs || [];
 db.invites = db.invites || [];
 db.reminded = db.reminded || {};
-function saveDb() { atomicWrite(dbFile, JSON.stringify(db, null, 2)); }
-function atomicWrite(file, content) {
+function saveDb() { atomicWrite(dbFile, JSON.stringify(db, null, 2), 0o600); }
+// The mode is repeated on every write because the rename replaces the file, permissions included:
+// without it the first save after boot undid the chmod above. State files keep the default on
+// purpose — see "locked file by file" in docs/AI_COACH.md.
+function atomicWrite(file, content, mode) {
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, content);
+  fs.writeFileSync(tmp, content, mode ? { mode } : undefined);
   fs.renameSync(tmp, file);
+}
+// What a sign-up needs from here: the one copy of the invites that gets saved. A code is spent
+// while the account is still being created, and the database can undo its half of that but not
+// this file — so what a registration did is kept per request, and a failed one gives it back.
+const signupScope = new AsyncLocalStorage();
+const openInvite = code => code && db.invites.find(i => i.code === String(code).trim().toUpperCase() && !i.usedBy && !i.revoked);
+setSignup({
+  isOpen: code => !!openInvite(code),
+  burn: (code, uid) => {
+    const inv = openInvite(code);
+    if (!inv) return false;
+    inv.usedBy = uid;
+    inv.usedAt = new Date().toISOString();
+    saveDb();
+    const scope = signupScope.getStore();
+    if (scope) scope.invite = inv;
+    return true;
+  },
+  created: () => { const scope = signupScope.getStore(); if (scope) scope.created = true; },
+});
+function refundInvite({ invite }) {
+  if (!invite) return;
+  delete invite.usedBy;
+  delete invite.usedAt;
+  saveDb();
 }
 const stateFile = uid => path.join(DATA, 'state-' + uid.replace(/[^a-zA-Z0-9_-]/g, '') + '.json');
 function readState(uid, { strict = false } = {}) {
@@ -234,12 +268,13 @@ function readBody(req) {
     let size = 0; const chunks = [];
     req.on('data', d => {
       size += d.length;
-      if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return; }
+      // Paused, not destroyed: a dead socket cannot carry the 413. The answer closes it.
+      if (size > MAX_BODY) { req.pause(); reject(Object.assign(new Error('body too large'), { clientStatus: 413 })); return; }
       chunks.push(d);
     });
     req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
-      catch { reject(new Error('bad json')); }
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {} : {}); }
+      catch { reject(Object.assign(new Error('bad json'), { clientStatus: 400 })); }
     });
     req.on('error', reject);
   });
@@ -327,7 +362,7 @@ function compactAudit() {
   const keep = auditKeep(rows);
   auditCount = keep.length;
   if (keep.length === rows.length) return;
-  try { atomicWrite(auditFile, keep.map(r => JSON.stringify(r)).join('\n') + (keep.length ? '\n' : '')); }
+  try { atomicWrite(auditFile, keep.map(r => JSON.stringify(r)).join('\n') + (keep.length ? '\n' : ''), 0o600); }
   catch (e) { console.error('audit compact failed', e.message); }
 }
 
@@ -344,7 +379,7 @@ function audit(req, ev, f = {}) {
   if (f.msg) rec.msg = String(f.msg).slice(0, 120);
   const ip = clientIp(req);
   if (ip) rec.ip = ip;
-  try { fs.appendFileSync(auditFile, JSON.stringify(rec) + '\n'); }
+  try { fs.appendFileSync(auditFile, JSON.stringify(rec) + '\n', { mode: 0o600 }); }
   catch (e) { return console.error('audit write failed', e.message); }
   // Amortized: a 5000-event cap rewrites the file once per ~1250 events.
   if (AUDIT_MAX && ++auditCount > AUDIT_MAX * 1.25) compactAudit();
@@ -378,7 +413,7 @@ const authEventFor = rest => (AUTH_EVENTS.find(([re]) => re.test(rest)) || [])[1
 // where it is on a successful sign-in — the session cookie is on the way OUT, so re-reading the
 // request would find nobody. Body capture is capped and wrapped: this must never be the reason
 // an authentication fails.
-function auditAuthCall(req, res, rest) {
+function auditAuthCall(req, res, rest, scope = {}) {
   const ev = authEventFor(rest);
   if (!AUDIT_ON || !ev) return;
   // The consent answer is the one event whose response carries no user — it is only
@@ -397,6 +432,9 @@ function auditAuthCall(req, res, rest) {
   res.write = (chunk, ...a) => { grab(chunk); return write(chunk, ...a); };
   res.end = (chunk, ...a) => {
     grab(chunk);
+    // Scanners GET these POST-only paths all day; logged, they bury the real sign-ins and push
+    // them out of a log that is capped by count.
+    if (res.statusCode === 404) return end(chunk, ...a);
     try {
       const ok = res.statusCode < 400;
       let u = null;
@@ -409,7 +447,7 @@ function auditAuthCall(req, res, rest) {
       // Uniform `.ok`/`.fail` suffix on every auth event. Upstream suffixes login and register
       // but writes logout flat; one rule is easier to filter on and to label, and this fork's
       // log starts empty, so there is no history to stay compatible with.
-      const name = ev + (ok ? '.ok' : '.fail');
+      const name = (scope.created ? 'auth.register' : ev) + (ok ? '.ok' : '.fail');
       if (!f.user && sessionUser) {
         sessionUser.then(su => { if (su) f.user = su; audit(req, name, f); })
           .catch(e => console.error('audit auth failed', e.message));
@@ -504,7 +542,7 @@ const routes = {
     if (!consent) return json(res, 404, { error: 'connection not found' });
     const grants = (db.routineGrants || []).filter(g => g.uid !== user.id || g.clientId !== body.id);
     if (body.allow) grants.push({ uid: user.id, clientId: body.id, since: +consent.since });
-    atomicWrite(dbFile, JSON.stringify({ ...db, routineGrants: grants }, null, 2));
+    atomicWrite(dbFile, JSON.stringify({ ...db, routineGrants: grants }, null, 2), 0o600);
     db.routineGrants = grants;
     json(res, 200, { can_create_routines: body.allow });
   },
@@ -545,8 +583,11 @@ const routes = {
     if (!user) return json(res, 401, { error: 'not signed in' });
     const body = await readBody(req);
     const sub = body.subscription;
-    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return json(res, 400, { error: 'invalid subscription' });
+    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth || !pushEndpointOk(sub.endpoint)) return json(res, 400, { error: 'invalid subscription' });
     db.subs = db.subs.filter(s => s.endpoint !== sub.endpoint);
+    // One per browser. The oldest go first: they are the likeliest to belong to a device long gone.
+    const mine = db.subs.filter(s => s.userId === user.id);
+    if (mine.length >= MAX_SUBS) { const drop = new Set(mine.slice(0, mine.length - MAX_SUBS + 1)); db.subs = db.subs.filter(s => !drop.has(s)); }
     db.subs.push({ userId: user.id, endpoint: sub.endpoint, keys: sub.keys, created: new Date().toISOString() });
     saveDb();
     json(res, 200, { ok: true });
@@ -978,8 +1019,10 @@ function unverifiedJwtClaims(req) {
 // has to send them here too — see nginx.conf.
 const WELL_KNOWN_OAUTH = /^\/\.well-known\/(oauth-authorization-server|oauth-protected-resource|openid-configuration)(\/|$)/;
 
-http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
+async function handle(req, res) {
+  const url = parseTarget(req.url);
+  if (!url) return json(res, 400, { error: 'bad request' });
+  req.headers[CALLER_IP_HEADER] = callerIp(req.headers, req.socket.remoteAddress, CLIENT_IP_HEADER);
   cors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
@@ -1047,9 +1090,15 @@ http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/auth/')) {
     relayChallengeIn(req);
     relayChallengeOut(res);
-    auditAuthCall(req, res, url.pathname.slice('/api/auth/'.length));
-    try { return await authHandler(req, res); }
+    const scope = {};
+    auditAuthCall(req, res, url.pathname.slice('/api/auth/'.length), scope);
+    try {
+      await signupScope.run(scope, () => authHandler(req, res));
+      if (res.statusCode >= 400) refundInvite(scope);
+      return;
+    }
     catch (e) {
+      refundInvite(scope);
       console.error('auth', url.pathname, e);
       if (!res.headersSent) json(res, 500, { error: 'auth error' });
       return;
@@ -1061,7 +1110,22 @@ http.createServer(async (req, res) => {
   if (!handler) return json(res, 404, { error: 'not found' });
   try { await handler(req, res); }
   catch (e) {
+    if (e.clientStatus) {
+      if (e.clientStatus === 413) res.once('finish', () => req.destroy());
+      if (!res.headersSent) json(res, e.clientStatus, { error: e.message }, { Connection: 'close' });
+      return;
+    }
     console.error(key, e);
     if (!res.headersSent) json(res, 500, { error: 'server error' });
   }
+}
+
+// The catch is the last line of defence: anything handle() lets escape would otherwise be an
+// unhandled rejection, and those take the whole process down with everyone's requests in it.
+http.createServer((req, res) => {
+  handle(req, res).catch(e => {
+    console.error('request', req.method, e);
+    if (!res.headersSent) json(res, 500, { error: 'server error' });
+    else res.destroy();
+  });
 }).listen(PORT, () => console.log(`workset-api on :${PORT} (rpID=${RP_ID}, origin=${ORIGIN})`));

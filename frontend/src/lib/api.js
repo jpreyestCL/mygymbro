@@ -94,7 +94,7 @@ function credToJSON(cred) {
 // and holds the challenge itself — there is no `cid` to carry between the two any more.
 export async function passkeyRegister(name, code) {
   const q = new URLSearchParams({ name })
-  if (code) q.set('code', code)
+  if (code) q.set('context', code)   // the only extra parameter Better Auth passes on
   try {
     const options = await api('/api/auth/passkey/generate-register-options?' + q)
     const cred = await navigator.credentials.create({ publicKey: toCreationOptions(options) })
