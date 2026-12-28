@@ -13,6 +13,7 @@ import { mailEnabled } from './email.js';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
 import { parseTarget, pushEndpointOk, callerIp } from './guards.js';
 import * as coachConfig from './coach/config.js';
+import { CATALOGUE_ADDITIONS } from './coach/payload.js';
 import * as coachJobs from './coach/jobs.js';
 import { coachRoutes } from './coach/routes.js';
 import { startCadence } from './coach/cadence.js';
@@ -475,6 +476,9 @@ const routes = {
       // Whether Settings offers "Connect WHOOP": only when this server has WHOOP app credentials.
       whoop: whoopEnabled() });
   },
+
+  // Exercises newer than the app asking. Public like the media they point at: guests train too.
+  'GET /api/exercises': async (req, res) => json(res, 200, { exercises: CATALOGUE_ADDITIONS }),
 
   'GET /api/me': async (req, res) => {
     const user = await readSession(req);

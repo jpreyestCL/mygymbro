@@ -26,7 +26,10 @@ const out = join(root, 'api', 'coach', 'library.json');
 
 const { EXDB } = await import(pathToFileURL(src).href);
 const index = EXDB.map(e => ({ id: e.id, n: e.n, bp: e.bp, tg: e.tg, eq: e.eq }));
-const json = JSON.stringify({ generated_from: 'frontend/src/lib/exercises.js', count: index.length, exercises: index }) + '\n';
+// The fork's own exercises, whole: GET /api/exercises serves these to apps installed before the
+// exercise existed. The rest of the catalogue never changes between builds.
+const additions = EXDB.filter(e => e.own);
+const json = JSON.stringify({ generated_from: 'frontend/src/lib/exercises.js', count: index.length, exercises: index, additions }) + '\n';
 
 if (process.argv.includes('--check')) {
   let current = null;
