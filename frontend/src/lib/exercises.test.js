@@ -20,17 +20,28 @@ describe('fork additions to the catalogue', () => {
       expect(EXDB.filter(e => matchesQuery(e, q)).map(e => e.id)).toContain('f0001')
     }
   })
+  it('has the plate-loaded squat machine, resolvable and findable', () => {
+    const ex = exOr('f0002')
+    expect(ex.missing).toBeUndefined()
+    expect(ex).toMatchObject({ bp: 'upper legs', eq: 'leverage machine', tg: 'quads' })
+    for (const q of ['lever squat', 'squat machine', 'sl7034', 'v-squat']) {
+      expect(EXDB.filter(e => matchesQuery(e, q)).map(e => e.id)).toContain('f0002')
+    }
+  })
 })
 
 describe('media for the fork additions', () => {
   it('ships its own files and does not point at the upstream CDN', async () => {
     const { imgSrc, gifSrc } = await import('./exercises.js')
-    const ex = EXIDX.f0001
-    expect(imgSrc(ex)).toBe('/img/f0001.jpg')
-    expect(gifSrc(ex)).toBe('/gif/f0001.gif')
     const { existsSync } = await import('node:fs')
     const media = new URL('../../../media/', import.meta.url)
-    expect(existsSync(new URL('img/f0001.jpg', media))).toBe(true)
-    expect(existsSync(new URL('gif/f0001.gif', media))).toBe(true)
+    const own = EXDB.filter(e => e.own)
+    expect(own.map(e => e.id)).toEqual(['f0001', 'f0002'])
+    for (const ex of own) {
+      expect(imgSrc(ex)).toBe(`/img/${ex.id}.jpg`)
+      expect(gifSrc(ex)).toBe(`/gif/${ex.id}.gif`)
+      expect(existsSync(new URL(`img/${ex.id}.jpg`, media))).toBe(true)
+      expect(existsSync(new URL(`gif/${ex.id}.gif`, media))).toBe(true)
+    }
   })
 })

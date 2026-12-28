@@ -29,6 +29,25 @@ const FORK_ADDITIONS = [
       'Repeat for the desired number of repetitions.',
     ],
   },
+  {
+    // Plate-loaded squat machine (SL7034 and similar): standing on a low platform, back and
+    // shoulders against a padded carriage that turns about a post behind you. Not the sled
+    // hack squat, whose carriage slides on rails, so the two do not share working weights.
+    // Muscles as printed on the machine: quads in front, glutes and hamstrings behind.
+    id: 'f0002', n: 'lever squat', bp: 'upper legs', eq: 'leverage machine',
+    tg: 'quads', mg: 'glutes', sm: ['glutes', 'hamstrings'],
+    desc: 'Plate-loaded squat machine with back and shoulder pads (e.g. SL7034, V-squat).',
+    img: 'f0002.jpg', gif: 'f0002.gif', own: true,
+    st: [
+      'Load the plates evenly, then step onto the platform with your feet about shoulder-width apart.',
+      'Set your shoulders under the pads, press your back flat against the back pad and hold the handles.',
+      'Start at the bottom, with your knees bent to about 90 degrees and your heels flat.',
+      'Push through your whole foot to extend your knees and hips, letting the pad carry your torso up and back.',
+      'Stop just short of locking your knees at the top.',
+      'Lower under control until your knees are back at about 90 degrees, keeping your back on the pad.',
+      'Repeat for the desired number of repetitions.',
+    ],
+  },
 ]
 
 export const EXDB = [...DATASET, ...FORK_ADDITIONS]
