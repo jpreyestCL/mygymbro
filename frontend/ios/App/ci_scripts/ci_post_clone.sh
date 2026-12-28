@@ -18,16 +18,23 @@ set -e
 FRONTEND="$CI_PRIMARY_REPOSITORY_PATH/frontend"
 echo "post-clone: building the web app in $FRONTEND"
 
-# Node is not preinstalled on the runner. Homebrew is; install a pinned major so a runner image
-# refresh cannot silently change the toolchain under us.
-if ! command -v node >/dev/null 2>&1; then
-  echo "post-clone: installing Node via Homebrew"
-  export HOMEBREW_NO_AUTO_UPDATE=1
-  export HOMEBREW_NO_INSTALL_CLEANUP=1
-  brew install node@22
-  # brew keeps versioned formulae off the PATH; add it for this build.
-  export PATH="$(brew --prefix node@22)/bin:$PATH"
-fi
+# Node is not preinstalled on the runner. The official build, at the server's version and checked
+# against its published hash, rather than Homebrew's: that one links against whatever libraries
+# the runner image happens to carry, and an image refresh can leave it aborting on start.
+NODE_VERSION=22.22.1
+case "$(uname -m)" in
+  arm64) NODE_ARCH=arm64; NODE_SHA=679ad4966339e4ef4900f57996714864e4211b898825bb840c3086c419fbcef2 ;;
+  *)     NODE_ARCH=x64;   NODE_SHA=07b13722d558790fca20bb1ecf61bde24b7a4863111f7be77fc57251a407359a ;;
+esac
+NODE_DIR="$(mktemp -d)"
+echo "post-clone: installing Node $NODE_VERSION ($NODE_ARCH)"
+curl -fsSL --retry 3 -o "$NODE_DIR/node.tar.gz" \
+  "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-darwin-$NODE_ARCH.tar.gz"
+echo "$NODE_SHA  $NODE_DIR/node.tar.gz" | shasum -a 256 -c -
+tar -xzf "$NODE_DIR/node.tar.gz" -C "$NODE_DIR" --strip-components 1
+export PATH="$NODE_DIR/bin:$PATH"
+# On its own line so that a Node that cannot start fails here, by name.
+node -v
 echo "post-clone: node $(node -v), npm $(npm -v)"
 
 cd "$FRONTEND"
