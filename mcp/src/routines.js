@@ -61,7 +61,8 @@ export const createRoutine = {
   name: 'create_routine',
   description: 'Save a routine only when the user explicitly asks to save or schedule it. For a recommendation, read the schedule, recent workouts and, if connected, WHOOP recovery and sleep. Use exercise IDs from search_exercises. To schedule for today, pass the user’s local calendar date. If a date is already planned, show the conflict and ask before replacing it. This never starts or logs a workout. To retry the same write, reuse its request_id and inputs.',
   schema: {
-    request_id: z.string().uuid().describe('A new UUID for this request. Reuse it for retries of the same write.'),
+    // guid, not uuid: zod 4's uuid also checks the version digits, and models make these up.
+    request_id: z.guid().describe('A new UUID for this request. Reuse it for retries of the same write.'),
     name: z.string().trim().min(1).max(80),
     exercises: z.array(exercise).min(1).max(20),
     date: date.optional().describe('Local calendar date for a one-off schedule. Omit to save to the routine list only.'),

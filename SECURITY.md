@@ -132,8 +132,8 @@ Read this before hosting openGym for anyone other than yourself.
   browsers won't do passkeys at all (except on `http://localhost`) and the session cookie is sent
   in the clear.
 - **Only sign-in is rate limited.** Better Auth throttles `/api/auth/*` per caller address, in
-  memory (`rateLimit` in `api/auth.js`). The address comes from `CF-Connecting-IP` or
-  `X-Forwarded-For`, so it is only as good as the proxy in front. Nothing throttles writes, and
+  memory (`rateLimit` in `api/auth.js`). The address is the last public one in `X-Forwarded-For`;
+  behind Cloudflare set `CLIENT_IP_HEADER=cf-connecting-ip`, or visitors share one allowance. Nothing throttles writes, and
   asking to register still answers whether an invite code is valid. New codes are 16 hex
   characters (64 bits), impractical to guess; ones from early versions are 8 (32 bits) and still
   work, so reissue any still unused. Request bodies are capped at 5 MB.

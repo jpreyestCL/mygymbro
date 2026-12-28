@@ -29,6 +29,16 @@ async function call(name, args, p) {
 }
 
 describe('handleMcpRequest', () => {
+  test('takes a request_id with the shape of a UUID, whatever its version digits', async () => {
+    const saved = []
+    const res = await handleMcpRequest(rpc('tools/call', { name: 'create_routine', arguments: {
+      request_id: '12345678-1234-1234-1234-123456789012', name: 'Legs',
+      exercises: [{ exercise_id: 'f0002', mode: 'reps', sets: 3, reps: 8 }],
+    } }), { ...profile('a', 'Push'), saveRoutine: async args => { saved.push(args); return { ok: true } } })
+    expect((await res.json()).result.isError).toBeUndefined()
+    expect(saved).toHaveLength(1)
+  })
+
   test('answers initialize with the server instructions', async () => {
     const res = await handleMcpRequest(rpc('initialize', {
       protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' },

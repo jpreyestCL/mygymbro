@@ -2,6 +2,21 @@
 // without booting server.js (which needs Postgres).
 import { isIP } from 'node:net';
 
+const PRIVATE = /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd]|fe80:|::ffff:(10|127|192\.168)\.)/i;
+
+/**
+ * The address to count sign-in attempts against. `header` names one the proxy in front is known
+ * to overwrite (Cloudflare's CF-Connecting-IP); without it, X-Forwarded-For is read from the
+ * right, skipping our own private hops, because everything further left was sent by the caller
+ * and trusting it would hand out a fresh allowance per request.
+ */
+export function callerIp(headers, remote, header = '') {
+  const named = header && String(headers[header.toLowerCase()] || '').trim();
+  if (named && isIP(named)) return named;
+  const hops = String(headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(s => isIP(s));
+  return hops.findLast(ip => !PRIVATE.test(ip)) || hops.at(-1) || remote || '127.0.0.1';
+}
+
 /**
  * The request target as a URL, or null when it is not one. `GET //` is enough to make `new URL`
  * throw, and a throw outside a try in an async request handler is an unhandled rejection —

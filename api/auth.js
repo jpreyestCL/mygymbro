@@ -32,10 +32,14 @@ const INVITE_ONLY = /^(1|true|yes|on)$/i.test(process.env.INVITE_ONLY || '')
 
 // Invite codes stayed in db.json when identity moved to Postgres: they are a property of the
 // instance, not of a user, and nothing else needs them. server.js holds that file in memory and
-// rewrites it whole, so it supplies these two — a second writer here had its "used" mark undone
+// rewrites it whole, so it supplies these — a second writer here had its "used" mark undone
 // by the next save, leaving the code good for another account.
-const invites = { isOpen: () => false, burn: () => false }
-export const setInvites = impl => Object.assign(invites, impl)
+// `created` tells it that a passkey ceremony made an account rather than adding a device.
+const signup = { isOpen: () => false, burn: () => false, created: () => {} }
+export const setSignup = impl => Object.assign(signup, impl)
+
+// Internal: the caller's address, as server.js worked it out, for the sign-in rate limit.
+export const CALLER_IP_HEADER = 'x-opengym-caller-ip'
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required')
 if (!process.env.BETTER_AUTH_SECRET) throw new Error('BETTER_AUTH_SECRET is required')
@@ -194,11 +198,10 @@ export const auth = betterAuth({
   basePath: '/api/auth',
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins: TRUSTED,
-  // Better Auth only limits attempts by itself when NODE_ENV is production, which nothing sets
-  // here. The header order matches clientIp() in server.js: behind Cloudflare the first one is the
-  // caller, and behind the bundled nginx alone only the second exists.
+  // Better Auth only limits attempts by itself when NODE_ENV is production, which is true in the
+  // Docker image and nowhere else. server.js sets the header, replacing whatever a client sent.
   rateLimit: { enabled: true },
-  advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for'] } },
+  advanced: { ipAddress: { ipAddressHeaders: [CALLER_IP_HEADER] } },
   // Resolving the address for the limiter would also write it into every session row. This app
   // keeps nobody's address unless asked to (AUDIT_IP), so it stops at the limiter's memory.
   databaseHooks: { session: { create: { before: async session => ({ data: { ...session, ipAddress: null } }) } } },
@@ -265,7 +268,7 @@ export const auth = betterAuth({
           // The invite code travels as `context`: the endpoint's schema drops any parameter it
           // does not know, and `context` is the one it also hands to afterVerification. Only
           // checked here — a ceremony the person abandons must not cost them their code.
-          if (INVITE_ONLY && !invites.isOpen(context)) {
+          if (INVITE_ONLY && !signup.isOpen(context)) {
             throw ctx.error('FORBIDDEN', { message: 'a valid invite code is required' })
           }
           return { id: crypto.randomUUID(), name, displayName: name }
@@ -276,13 +279,14 @@ export const auth = betterAuth({
         afterVerification: async ({ ctx, user, context }) => {
           // Someone signed in and adding another passkey already has an account.
           if (await ctx.context.internalAdapter.findUserById(user.id)) return
-          if (INVITE_ONLY && !invites.burn(context, user.id)) {
+          if (INVITE_ONLY && !signup.burn(context, user.id)) {
             throw ctx.error('FORBIDDEN', { message: 'a valid invite code is required' })
           }
           // Same reserved address migrated profiles carry: it reads as "no recovery email yet".
           await ctx.context.internalAdapter.createUser({
             id: user.id, name: user.name, email: `${user.id}@passkey.invalid`, emailVerified: false,
           })
+          signup.created()
         },
       },
     }),
