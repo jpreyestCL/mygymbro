@@ -1,6 +1,6 @@
 # Draws media/gif/f0001.gif + media/img/f0001.jpg (lever hip thrust), which the upstream
 # dataset has no animation for. Run from scripts/fork-media/:
-#   python3 hip-thrust.py && node render.cjs && python3 assemble.py
+#   python3 hip-thrust.py && node render.cjs && python3 assemble.py f0001
 import math, json
 # Side view, 360x360. Joint chain: ankle fixed on platform, shoulder rests on bench edge.
 TH, SH, TO = 92, 84, 100   # thigh, shin, torso
