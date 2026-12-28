@@ -305,10 +305,9 @@ the day-override semantics, change both.
   `docker compose build web` / `up --build` fails; `docker compose pull` (prebuilt ghcr images)
   works. The root `Dockerfile` builds the frontend + nginx only — it has no `api` service behind
   the `/api` proxy.
-- **`media/` (2,648 files) and `data/` are committed** — they were tracked before a `.gitignore`
-  existed, and the current `.gitignore` only covers `graphify-out/`. `data/` includes
-  `data/secret` (the live session-signing key) and `data/vapid.json`: treat those as compromised,
-  rotate rather than reuse, and don't add more to `data/`.
+- **`media/` (2,648 files) is committed.** `data/` no longer is, but it was: `data/secret`,
+  `data/vapid.json` and a `db.json` stay readable in the public git history, so treat those keys
+  as compromised and never reuse them.
 - `.env` / `.env.example` are absent despite the README referring to them; env vars documented in
   README.md and `docs/SELF_HOSTING.md` still apply (`RP_ID`, `ORIGIN`, `WEB_PORT`, `RP_NAME`,
   `ADMIN_UIDS`, `INVITE_ONLY`, `SESSION_DAYS`, plus `ALLOW_GUEST` and `AUDIT_LOG`/`AUDIT_MAX`/
@@ -334,9 +333,8 @@ PM2 (`pm2-dev.service`, enabled at boot).
 
 Things that will bite if forgotten:
 
-- **The repo's `data/` is not used, deliberately.** It carries a committed `secret` (session
-  signing key) and a real profile with passkeys, both public on GitHub. `DATA_DIR` points
-  outside the checkout so the server generated its own key on first boot.
+- **`DATA_DIR` points outside the checkout, deliberately.** The repo once carried a `data/` with a
+  `secret` and a real profile, both still public in its history; the server generated its own.
 - **Passkeys need `RP_ID`/`ORIGIN` to match the address bar exactly** — set to `mygym.rlz.cl`
   and `https://mygym.rlz.cl` in the PM2 config. Change the domain and login breaks with no
   useful error. This is also why nginx proxies `/api` on the same origin instead of a separate

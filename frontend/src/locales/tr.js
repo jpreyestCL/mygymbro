@@ -820,4 +820,7 @@ export default {
   "WHOOP connected": "WHOOP bağlandı",
   "Could not connect WHOOP": "WHOOP bağlanamadı",
   "Recovery, sleep and strain for your AI assistant": "Yapay zekâ asistanın için toparlanma, uyku ve yüklenme",
+  "Ask about your training and what to do next. You can also give a connected assistant permission to save and schedule new routines.": "Antrenmanlarını ve sırada ne olduğunu sor. Bağlı bir asistana yeni rutinleri kaydetme ve planlama izni de verebilirsin.",
+  "Allow routine creation for {0}": "{0} için rutin oluşturmaya izin ver",
+  "Use my recent workouts and WHOOP recovery to create a 45-minute routine for today.": "Son antrenmanlarımı ve WHOOP toparlanmamı kullanarak bugün için 45 dakikalık bir rutin oluştur.",
 }

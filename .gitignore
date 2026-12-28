@@ -17,3 +17,7 @@ api/node_modules/
 # comparing against this fork. It carries its own .git, so committing it would land a broken
 # gitlink rather than the files.
 opengym/
+
+# Everything an instance stores: accounts, training history, the session and push keys. This
+# folder was committed once and is public in the history, so those keys must never be reused.
+data/

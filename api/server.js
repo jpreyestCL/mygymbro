@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import webpush from 'web-push';
 
-import { auth, isAdmin as isAdminUser, TRUSTED_ORIGINS, listUsers, findUser, setBanned, countUsers, setRecoveryEmail, socialEnabled, googleIosClientId, MCP_OAUTH, MCP_RESOURCE, pool } from './auth.js';
+import { auth, isAdmin as isAdminUser, TRUSTED_ORIGINS, listUsers, findUser, setBanned, countUsers, setRecoveryEmail, socialEnabled, googleIosClientId, MCP_OAUTH, MCP_RESOURCE, pool, setInvites } from './auth.js';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { mailEnabled } from './email.js';
 import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
+import { parseTarget, pushEndpointOk } from './guards.js';
 import * as coachConfig from './coach/config.js';
 import * as coachJobs from './coach/jobs.js';
 import { coachRoutes } from './coach/routes.js';
@@ -29,6 +30,7 @@ const INVITE_ONLY = /^(1|true|yes|on)$/i.test(process.env.INVITE_ONLY || '');
 // install does not silently lock its guests out on the next deploy.
 const ALLOW_GUEST = !/^(0|false|no|off)$/i.test(process.env.ALLOW_GUEST || '');
 const MAX_BODY = 5 * 1024 * 1024;
+const MAX_SUBS = 20;   // push subscriptions per profile
 // Secure cookies require HTTPS; over plain http://localhost the flag would drop the cookie
 const SECURE = /^https:/i.test(ORIGIN) ? ' Secure;' : '';
 
@@ -46,7 +48,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const secretFile = path.join(DATA, 'secret');
 if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
 const lock = f => { try { fs.chmodSync(path.join(DATA, f), 0o600); } catch { /* not present yet, or host says no */ } };
-['secret', 'db.json', 'coach.json'].forEach(lock);
+['secret', 'db.json', 'coach.json', 'audit.log'].forEach(lock);
 
 /* ---------- secret + db ---------- */
 const dbFile = path.join(DATA, 'db.json');
@@ -58,11 +60,26 @@ db.subs = db.subs || [];
 db.invites = db.invites || [];
 db.reminded = db.reminded || {};
 function saveDb() { atomicWrite(dbFile, JSON.stringify(db, null, 2)); }
+// 0600 because the rename replaces the file, permissions included: without it the first save after
+// boot undid the chmod above, and training data was never covered at all.
 function atomicWrite(file, content) {
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, content);
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
+// What auth.js needs to honour INVITE_ONLY, over the one copy of the invites that gets saved.
+const openInvite = code => code && db.invites.find(i => i.code === String(code).trim().toUpperCase() && !i.usedBy && !i.revoked);
+setInvites({
+  isOpen: code => !!openInvite(code),
+  burn: (code, uid) => {
+    const inv = openInvite(code);
+    if (!inv) return false;
+    inv.usedBy = uid;
+    inv.usedAt = new Date().toISOString();
+    saveDb();
+    return true;
+  },
+});
 const stateFile = uid => path.join(DATA, 'state-' + uid.replace(/[^a-zA-Z0-9_-]/g, '') + '.json');
 function readState(uid, { strict = false } = {}) {
   try { return JSON.parse(fs.readFileSync(stateFile(uid), 'utf8')); }
@@ -234,12 +251,12 @@ function readBody(req) {
     let size = 0; const chunks = [];
     req.on('data', d => {
       size += d.length;
-      if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return; }
+      if (size > MAX_BODY) { reject(Object.assign(new Error('body too large'), { clientStatus: 413 })); req.destroy(); return; }
       chunks.push(d);
     });
     req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
-      catch { reject(new Error('bad json')); }
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {} : {}); }
+      catch { reject(Object.assign(new Error('bad json'), { clientStatus: 400 })); }
     });
     req.on('error', reject);
   });
@@ -344,7 +361,7 @@ function audit(req, ev, f = {}) {
   if (f.msg) rec.msg = String(f.msg).slice(0, 120);
   const ip = clientIp(req);
   if (ip) rec.ip = ip;
-  try { fs.appendFileSync(auditFile, JSON.stringify(rec) + '\n'); }
+  try { fs.appendFileSync(auditFile, JSON.stringify(rec) + '\n', { mode: 0o600 }); }
   catch (e) { return console.error('audit write failed', e.message); }
   // Amortized: a 5000-event cap rewrites the file once per ~1250 events.
   if (AUDIT_MAX && ++auditCount > AUDIT_MAX * 1.25) compactAudit();
@@ -397,6 +414,9 @@ function auditAuthCall(req, res, rest) {
   res.write = (chunk, ...a) => { grab(chunk); return write(chunk, ...a); };
   res.end = (chunk, ...a) => {
     grab(chunk);
+    // Scanners GET these POST-only paths all day; logged, they bury the real sign-ins and push
+    // them out of a log that is capped by count.
+    if (res.statusCode === 404) return end(chunk, ...a);
     try {
       const ok = res.statusCode < 400;
       let u = null;
@@ -545,8 +565,11 @@ const routes = {
     if (!user) return json(res, 401, { error: 'not signed in' });
     const body = await readBody(req);
     const sub = body.subscription;
-    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return json(res, 400, { error: 'invalid subscription' });
+    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth || !pushEndpointOk(sub.endpoint)) return json(res, 400, { error: 'invalid subscription' });
     db.subs = db.subs.filter(s => s.endpoint !== sub.endpoint);
+    // One per browser. The oldest go first: they are the likeliest to belong to a device long gone.
+    const mine = db.subs.filter(s => s.userId === user.id);
+    if (mine.length >= MAX_SUBS) { const drop = new Set(mine.slice(0, mine.length - MAX_SUBS + 1)); db.subs = db.subs.filter(s => !drop.has(s)); }
     db.subs.push({ userId: user.id, endpoint: sub.endpoint, keys: sub.keys, created: new Date().toISOString() });
     saveDb();
     json(res, 200, { ok: true });
@@ -978,8 +1001,9 @@ function unverifiedJwtClaims(req) {
 // has to send them here too — see nginx.conf.
 const WELL_KNOWN_OAUTH = /^\/\.well-known\/(oauth-authorization-server|oauth-protected-resource|openid-configuration)(\/|$)/;
 
-http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
+async function handle(req, res) {
+  const url = parseTarget(req.url);
+  if (!url) return json(res, 400, { error: 'bad request' });
   cors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
@@ -1061,7 +1085,18 @@ http.createServer(async (req, res) => {
   if (!handler) return json(res, 404, { error: 'not found' });
   try { await handler(req, res); }
   catch (e) {
+    if (e.clientStatus) { if (!res.headersSent) json(res, e.clientStatus, { error: e.message }); return; }
     console.error(key, e);
     if (!res.headersSent) json(res, 500, { error: 'server error' });
   }
+}
+
+// The catch is the last line of defence: anything handle() lets escape would otherwise be an
+// unhandled rejection, and those take the whole process down with everyone's requests in it.
+http.createServer((req, res) => {
+  handle(req, res).catch(e => {
+    console.error('request', req.method, e);
+    if (!res.headersSent) json(res, 500, { error: 'server error' });
+    else res.destroy();
+  });
 }).listen(PORT, () => console.log(`workset-api on :${PORT} (rpID=${RP_ID}, origin=${ORIGIN})`));

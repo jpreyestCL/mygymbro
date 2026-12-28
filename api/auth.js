@@ -19,37 +19,23 @@ import { bearer } from 'better-auth/plugins/bearer'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { jwt } from 'better-auth/plugins/jwt'
 import { mcp } from '@better-auth/mcp'
-import { send, recoveryEmail, mailEnabled } from './email.js'
+import { send, recoveryEmail, confirmEmail } from './email.js'
 import { Pool } from 'pg'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import path from 'node:path'
 
 const ORIGIN = process.env.ORIGIN || 'http://localhost:8080'
 const RP_ID = process.env.RP_ID || 'localhost'
 const RP_NAME = process.env.RP_NAME || 'MyGymBro'
 
 const INVITE_ONLY = /^(1|true|yes|on)$/i.test(process.env.INVITE_ONLY || '')
-const DATA = process.env.DATA_DIR || '/data'
 
 // Invite codes stayed in db.json when identity moved to Postgres: they are a property of the
-// instance, not of a user, and nothing else needs them. Read at the moment of use rather than
-// cached, because the admin dashboard writes the same file from the same process.
-function burnInvite(code) {
-  const file = path.join(DATA, 'db.json')
-  let db
-  try { db = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return false }
-  const inv = (db.invites || []).find(i => i.code === code && !i.usedBy && !i.revoked)
-  if (!inv) return false
-  // Marked used here, at the point of no return: the passkey is already verified by the time
-  // resolveUser runs, so a code burned now cannot be spent on a ceremony that then fails.
-  inv.usedBy = 'pending'
-  inv.usedAt = new Date().toISOString()
-  const tmp = file + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2))
-  fs.renameSync(tmp, file)
-  return true
-}
+// instance, not of a user, and nothing else needs them. server.js holds that file in memory and
+// rewrites it whole, so it supplies these two — a second writer here had its "used" mark undone
+// by the next save, leaving the code good for another account.
+const invites = { isOpen: () => false, burn: () => false }
+export const setInvites = impl => Object.assign(invites, impl)
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required')
 if (!process.env.BETTER_AUTH_SECRET) throw new Error('BETTER_AUTH_SECRET is required')
@@ -97,6 +83,8 @@ function appleClientSecret({ teamId, keyId, key, servicesId }) {
 }
 
 const socialProviders = {}
+// On an invite-only instance these sign existing people in but never create an account: there is
+// nowhere in the Apple or Google flow to ask for a code, so signing up starts with a passkey.
 
 // clientId is a LIST on purpose. The web flow gets an id token addressed to the browser client,
 // the native SDK one addressed to the iOS client; both are this same app, and a single string
@@ -105,6 +93,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   socialProviders.google = {
     clientId: [process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_ID_IOS].filter(Boolean),
     clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    disableSignUp: INVITE_ONLY,
   }
 }
 
@@ -123,6 +112,7 @@ if (appleKey && process.env.APPLE_TEAM_ID && process.env.APPLE_KEY_ID && process
       key: appleKey,
       servicesId: process.env.APPLE_SERVICES_ID,
     }),
+    disableSignUp: INVITE_ONLY,
     ...(process.env.APPLE_BUNDLE_ID ? { appBundleIdentifier: process.env.APPLE_BUNDLE_ID } : {}),
   }
 }
@@ -204,6 +194,14 @@ export const auth = betterAuth({
   basePath: '/api/auth',
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins: TRUSTED,
+  // Better Auth only limits attempts by itself when NODE_ENV is production, which nothing sets
+  // here. The header order matches clientIp() in server.js: behind Cloudflare the first one is the
+  // caller, and behind the bundled nginx alone only the second exists.
+  rateLimit: { enabled: true },
+  advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for'] } },
+  // Resolving the address for the limiter would also write it into every session row. This app
+  // keeps nobody's address unless asked to (AUDIT_IP), so it stops at the limiter's memory.
+  databaseHooks: { session: { create: { before: async session => ({ data: { ...session, ipAddress: null } }) } } },
   // The JWT plugin's own /token mints a session JWT; the OAuth provider's token endpoint is
   // /oauth2/token, and the two must not both be reachable or clients get the wrong kind.
   ...(MCP_OAUTH ? { disabledPaths: ['/token'] } : {}),
@@ -224,18 +222,7 @@ export const auth = betterAuth({
   emailVerification: {
     sendOnSignUp: false,
     sendVerificationEmail: async ({ user, url }) => {
-      await send({
-        to: user.email,
-        subject: 'Confirm your recovery email',
-        text: `Hi ${user.name || 'there'},\n\nConfirm this address so it can get you back into `
-          + `your account if you ever lose your passkey:\n${url}\n\n`
-          + `If you didn't ask for this, ignore it — the address will not be used.`,
-        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;line-height:1.55;color:#111">`
-          + `<p>Hi ${user.name || 'there'},</p>`
-          + `<p>Confirm this address so it can get you back into your account if you ever lose your passkey:</p>`
-          + `<p><a href="${url}" style="display:inline-block;background:#111;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:600">Confirm email</a></p>`
-          + `<p style="color:#666;font-size:14px">If you didn't ask for this, ignore it — the address will not be used.</p></div>`,
-      })
+      await send({ to: user.email, ...confirmEmail(url, user.name) })
     },
   },
   user: {
@@ -272,16 +259,30 @@ export const auth = betterAuth({
         // what the old POST /api/register/options did, and it is why the flow feels like
         // "tap once and you're in" rather than a form.
         requireSession: false,
-        resolveUser: async ({ ctx }) => {
-          // generate-register-options is a GET, so the display name arrives as a query
-          // parameter; body is read too so a future POST-shaped caller still works.
-          const name = String(ctx.query?.name ?? ctx.body?.name ?? '').trim().slice(0, 40)
+        resolveUser: async ({ ctx, context }) => {
+          const name = String(ctx.query?.name ?? '').trim().slice(0, 40)
           if (!name) throw ctx.error('BAD_REQUEST', { message: 'name required' })
-          if (INVITE_ONLY) {
-            const code = String(ctx.query?.code ?? ctx.body?.code ?? '').trim().toUpperCase()
-            if (!burnInvite(code)) throw ctx.error('FORBIDDEN', { message: 'a valid invite code is required' })
+          // The invite code travels as `context`: the endpoint's schema drops any parameter it
+          // does not know, and `context` is the one it also hands to afterVerification. Only
+          // checked here — a ceremony the person abandons must not cost them their code.
+          if (INVITE_ONLY && !invites.isOpen(context)) {
+            throw ctx.error('FORBIDDEN', { message: 'a valid invite code is required' })
           }
           return { id: crypto.randomUUID(), name, displayName: name }
+        },
+        // The plugin stores the passkey but never creates the account it belongs to, so without
+        // this every sign-up ended in "User not found". It runs once the passkey is verified, in
+        // the same transaction as the passkey and the session.
+        afterVerification: async ({ ctx, user, context }) => {
+          // Someone signed in and adding another passkey already has an account.
+          if (await ctx.context.internalAdapter.findUserById(user.id)) return
+          if (INVITE_ONLY && !invites.burn(context, user.id)) {
+            throw ctx.error('FORBIDDEN', { message: 'a valid invite code is required' })
+          }
+          // Same reserved address migrated profiles carry: it reads as "no recovery email yet".
+          await ctx.context.internalAdapter.createUser({
+            id: user.id, name: user.name, email: `${user.id}@passkey.invalid`, emailVerified: false,
+          })
         },
       },
     }),

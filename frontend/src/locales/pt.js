@@ -820,4 +820,7 @@ export default {
   "WHOOP connected": "WHOOP conectado",
   "Could not connect WHOOP": "Não foi possível conectar o WHOOP",
   "Recovery, sleep and strain for your AI assistant": "Recuperação, sono e esforço para seu assistente de IA",
+  "Ask about your training and what to do next. You can also give a connected assistant permission to save and schedule new routines.": "Pergunte sobre seus treinos e o que fazer a seguir. Você também pode permitir que um assistente conectado salve e agende novas rotinas.",
+  "Allow routine creation for {0}": "Permitir que {0} crie rotinas",
+  "Use my recent workouts and WHOOP recovery to create a 45-minute routine for today.": "Use meus treinos recentes e minha recuperação do WHOOP para criar uma rotina de 45 minutos para hoje.",
 }

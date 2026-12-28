@@ -820,4 +820,7 @@ export default {
   "WHOOP connected": "WHOOP 연결됨",
   "Could not connect WHOOP": "WHOOP를 연결할 수 없습니다",
   "Recovery, sleep and strain for your AI assistant": "AI 어시스턴트를 위한 회복, 수면, 스트레인",
+  "Ask about your training and what to do next. You can also give a connected assistant permission to save and schedule new routines.": "운동 기록과 다음에 할 일을 물어보세요. 연결된 어시스턴트가 새 루틴을 저장하고 일정에 추가하도록 허용할 수도 있습니다.",
+  "Allow routine creation for {0}": "{0}의 루틴 생성 허용",
+  "Use my recent workouts and WHOOP recovery to create a 45-minute routine for today.": "최근 운동과 WHOOP 회복 데이터를 바탕으로 오늘 할 45분 루틴을 만들어 줘.",
 }
