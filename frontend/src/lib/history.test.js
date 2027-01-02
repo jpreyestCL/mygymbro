@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { modeOf, isTimed, fmtSec, setLabel, defaultConfig, buildSets, exLine, workoutVolume, effortOf, stepEffort, capEffort, isBw, isPerSide, sideReps, repStep, sessionCounts } from './history.js'
+import { modeOf, isTimed, fmtSec, setLabel, defaultConfig, buildSets, exLine, workoutVolume, effortOf, stepEffort, capEffort, isBw, isPerSide, sideReps, repStep, sessionCounts, weighedOn } from './history.js'
 import { EXDB } from './exercises.js'
 
 // Real ids out of the shipped catalogue, so the body-part fallback is exercised for real.
@@ -405,5 +405,21 @@ describe('sessionCounts', () => {
       { entries: [] },
     ] }
     expect(sessionCounts(S)).toEqual({ a: 2 })
+  })
+})
+
+/* ---------- the weight a session is stamped with ---------- */
+
+describe('weighedOn', () => {
+  const S = { bodyweight: [{ d: '2026-12-01', w: 80 }, { d: '2027-01-02', w: 78.5 }] }
+  it('returns the weigh-in logged that day', () => {
+    expect(weighedOn(S, '2027-01-02')).toBe(78.5)
+  })
+  it('never passes an older weight off as that day\'s', () => {
+    expect(weighedOn(S, '2027-01-03')).toBe(null)
+  })
+  it('reads a profile that has never weighed in as null', () => {
+    expect(weighedOn({ bodyweight: [] }, '2027-01-02')).toBe(null)
+    expect(weighedOn({}, '2027-01-02')).toBe(null)
   })
 })

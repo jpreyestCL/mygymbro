@@ -493,6 +493,12 @@ function ActiveWorkout() {
     {(() => {
       const exDone = A.entries.filter(e => e.sets.length && e.sets.every(s => s.done)).length
       const allDone = A.entries.length > 0 && exDone === A.entries.length
+      // Start opens today's routine straight away, so this is the way back to the full list on
+      // a planned day. It takes the place of "finish early", which means nothing before the
+      // first set, and steps aside once there is work to lose — a set, or exercises picked by
+      // hand in a freestyle session. Clearing `active` is enough: this view becomes the chooser.
+      if (!done && (A.routineId || !A.entries.length)) return <Button variant="ghost" className="dim" icon="reset" disabled={!!work}
+        onClick={() => { stopRest(); update(s => { s.active = null }) }}>{t('Choose a different workout')}</Button>
       return <button className={allDone ? 'btn primary' : 'btn ghost dim'} onClick={finishWorkout}>
         {allDone ? t('Finish workout') : t('Finish workout early · {0} exercises', exDone + '/' + A.entries.length)}
       </button>

@@ -283,6 +283,10 @@ export function setsDoneActive(A) {
   return n
 }
 export const lastBW = S => (S.bodyweight.length ? S.bodyweight[S.bodyweight.length - 1] : null)
+// What the scale said on that day, or null. A workout is stamped with this and never with
+// lastBW: a month-old weight on today's session would read as a measurement taken today. The
+// fatigue model fills the gap with the latest weigh-in by itself, so nothing is lost by null.
+export const weighedOn = (S, iso) => (S.bodyweight || []).find(b => b.d === iso)?.w || null
 
 // Group consecutive items sharing a superset id (sg) into "units" of indices.
 // items may be routine exercises ({sg}) or active-workout entries ({sg}).
