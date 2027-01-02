@@ -69,17 +69,24 @@ function token() {
 }
 
 async function api(endpoint, init = {}) {
-  const r = await fetch('https://api.appstoreconnect.apple.com' + endpoint, {
-    ...init,
-    headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...(init.headers || {}) },
-  })
-  const text = await r.text()
+  const auth = 'Bearer ' + token()
+  let r, text
+  try {
+    r = await fetch('https://api.appstoreconnect.apple.com' + endpoint, {
+      ...init,
+      headers: { Authorization: auth, 'Content-Type': 'application/json', ...(init.headers || {}) },
+    })
+    text = await r.text()
+  } catch (e) {
+    // No answer at all. Status 0 lets a caller tell this from Apple saying no.
+    throw Object.assign(new Error(`no answer on ${endpoint}: ${e.cause?.message || e.message}`), { status: 0 })
+  }
   let data
   try { data = JSON.parse(text) } catch { data = text }
   if (!r.ok) {
     // Apple's errors are far more useful than the status alone — surface the detail, not "HTTP 409".
     const detail = data?.errors?.map(e => `${e.title}: ${e.detail}`).join('\n  ') || text
-    throw new Error(`HTTP ${r.status} on ${endpoint}\n  ${detail}`)
+    throw Object.assign(new Error(`HTTP ${r.status} on ${endpoint}\n  ${detail}`), { status: r.status })
   }
   return data
 }
@@ -107,23 +114,40 @@ async function betaGroup() {
   return group
 }
 
+// Worth asking again: the network, throttling, Apple being down, and 404 — taken as "not there
+// yet", because the run is real and only its build is late. A 401 or 403 never fixes itself.
+const retryable = e => [0, 404, 429].includes(e.status) || e.status >= 500
+
 // The build is not there the moment the run succeeds: Apple takes minutes to ingest and process
 // it, and a build that is still PROCESSING cannot be handed to a group. Waiting it out is the
-// whole job — failing here would leave a good build undelivered.
+// whole job — failing here would leave a good build undelivered. What must not be waited out is
+// an answer that will not change: a rejected build, or a key Apple refuses, would otherwise
+// spend 20 minutes and end in "still processing" with exit 0.
 async function buildOfRun(runId, { tries = 40, waitMs = 30_000 } = {}) {
+  let failure
   for (let i = 0; i < tries; i++) {
-    const linked = await api(`/v1/ciBuildRuns/${runId}/builds?limit=1`).catch(() => ({ data: [] }))
-    const id = linked.data[0]?.id
-    if (id) {
-      const build = await api(`/v1/builds/${id}`)
-      if (build.data.attributes.processingState === 'VALID') return build.data
-      if (build.data.attributes.processingState === 'FAILED') {
-        throw new Error(`build ${build.data.attributes.version} failed processing at Apple`)
+    failure = null
+    try {
+      const linked = await api(`/v1/ciBuildRuns/${runId}/builds?limit=1`)
+      const id = linked.data[0]?.id
+      if (id) {
+        const build = await api(`/v1/builds/${id}`)
+        const { processingState, version } = build.data.attributes
+        if (processingState === 'VALID') return build.data
+        if (processingState === 'FAILED' || processingState === 'INVALID') {
+          throw new Error(`build ${version} is ${processingState} at Apple — it needs a new build, not more waiting`)
+        }
       }
+    } catch (e) {
+      if (!retryable(e)) throw e
+      failure = e
+      console.log('  (poll failed, retrying: ' + e.message.split('\n')[0] + ')')
     }
     if (i === 0) console.log('  waiting for TestFlight to finish processing the build…')
     await new Promise(r => setTimeout(r, waitMs))
   }
+  // Out of tries on an error is not "still processing": nobody knows what state it is in.
+  if (failure) throw failure
   return null
 }
 
