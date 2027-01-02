@@ -196,3 +196,30 @@ describe('superset flow survives an exercise being removed mid-session', () => {
     expectRest(90)
   })
 })
+
+describe('going back to the list of workouts', () => {
+  const back = () => [...container.querySelectorAll('button')].find(b => b.textContent.includes('Choose a different workout'))
+
+  // Start opens the planned routine with nothing in between, so without this there is no way to
+  // reach any other routine on a planned day.
+  it('offers it before the first set, and drops the untouched session', async () => {
+    await mount([exercise('press', [false, false])])
+    mocks.S.active.routineId = 'r1'
+    await act(async () => { root.render(React.createElement(Workout, { key: 'again' })) })
+    expect(back()).toBeTruthy()
+    await act(async () => { back().dispatchEvent(new dom.Event('click', { bubbles: true })) })
+    expect(mocks.S.active).toBe(null)
+  })
+
+  it('is gone once a set is done', async () => {
+    await mount([exercise('press', [true, false])])
+    mocks.S.active.routineId = 'r1'
+    await act(async () => { root.render(React.createElement(Workout, { key: 'again' })) })
+    expect(back()).toBeFalsy()
+  })
+
+  it('does not offer to throw away exercises picked by hand in a freestyle session', async () => {
+    await mount([exercise('press', [false])])
+    expect(back()).toBeFalsy()
+  })
+})

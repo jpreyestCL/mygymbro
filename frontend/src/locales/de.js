@@ -46,11 +46,7 @@ export default {
   'June': 'Juni', 'July': 'Juli', 'August': 'August', 'September': 'September',
   'October': 'Oktober', 'November': 'November', 'December': 'Dezember',
   // --- body weight & goal ---
-  'Quick check-in': 'Kurzer Check-in',
   'Log body weight': 'Körpergewicht eintragen',
-  'Slide or tap to set your weight — tracked before every workout so your curve stays honest.': 'Schieben oder tippen, um dein Gewicht zu setzen — vor jedem Training erfasst, damit deine Kurve ehrlich bleibt.',
-  'Save & start workout': 'Speichern & Training starten',
-  'Start without weighing in': 'Ohne Wiegen starten',
   'Choose a different workout': 'Anderes Training wählen',
   'Recent weigh-ins': 'Letzte Messungen',
   'Enter a valid weight': 'Gib ein gültiges Gewicht ein',
